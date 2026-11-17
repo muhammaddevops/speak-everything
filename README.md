@@ -1,0 +1,162 @@
+# SpeakEverything
+
+**Hold a key, speak, let go: your words appear wherever you're typing.**
+Free, open-source, private dictation for macOS that works in every app: Slack, Mail, Notes, ChatGPT, VS Code, Terminal, your browser, anything with a cursor.
+
+<p align="center">
+  <img src="docs/images/overlay-listening.png" width="340" alt="Listening overlay">
+  <img src="docs/images/overlay-processing.png" width="340" alt="Transcribing overlay">
+</p>
+
+Inspired by [Willow](https://willowvoice.com/), but 100% open source and 100% on-device. Speech recognition runs on your Mac's GPU with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), so nothing you say leaves your computer, there's no account and no subscription, and it works offline.
+
+## Features
+
+- **Push-to-talk anywhere:** hold <kbd>fn</kbd> (or another modifier key you choose), speak, release. The text is inserted at the cursor of the app you're using.
+- **Hands-free mode:** double-tap the key to keep listening without holding it; tap again to finish. <kbd>Esc</kbd> cancels.
+- **Very fast:** NVIDIA Parakeet TDT v3 transcribes 11 s of speech in under 0.1 s and a 26 s paragraph in about 0.23 s on an M4 Pro. Whisper Large v3 Turbo covers 99 languages.
+- **Clean output:** punctuation and capitalisation from the model; filler words (um, uh, erm) removed; spacing fixed automatically when you dictate into the middle of a sentence.
+- **Optional AI polish:** run a local open-source LLM through [Ollama](https://ollama.com) or any OpenAI-compatible server (llama.cpp, vLLM…) to fix grammar, apply self-corrections ("at 3, no, 4pm" → "at 4pm"), format spoken lists and match the tone of the app you're in (chat vs. email vs. code editor).
+- **Your words:** custom vocabulary (names, jargon) and replacements ("my email" → `me@example.com`).
+- **Multilingual:** Parakeet auto-detects English and 24 European languages; Whisper handles 99 languages including Arabic, Urdu, Hindi, Turkish, Chinese and Japanese.
+- **Polite to your clipboard:** your clipboard is restored after each insertion, and clipboard managers are told to ignore the temporary entry.
+- **History:** recent dictations are kept on your Mac (can be turned off) and the last one can be re-pasted from the menu bar.
+
+## Install
+
+Requirements: macOS 14 Sonoma or later, Apple Silicon recommended, and the Xcode command-line tools (`xcode-select --install`).
+
+```bash
+git clone https://github.com/muhammaddevops/speak-everything.git
+cd speak-everything
+make install        # builds SpeakEverything.app, copies it to /Applications and opens it
+```
+
+`make app` builds `build/SpeakEverything.app` without installing it. The build downloads the official prebuilt whisper.cpp framework from GitHub and verifies its SHA-256 checksum.
+
+### First run
+
+<img src="docs/images/onboarding.png" width="520" align="right" alt="Setup window">
+
+The setup window walks you through:
+
+1. **Microphone:** SpeakEverything only listens while the key is held.
+2. **Accessibility:** needed to notice the dictation key in other apps and to paste into them. Switch on *SpeakEverything* under System Settings › Privacy & Security › Accessibility.
+3. **Speech model:** downloads Parakeet TDT v3 (669 MB) from Hugging Face, once.
+4. **Your key:** if you use <kbd>fn</kbd>, set System Settings › Keyboard › **"Press 🌐 key to" → "Do Nothing"**. Otherwise macOS opens the emoji picker or switches keyboard language each time you let go.
+
+Then click in the *Try it* box, hold the key and talk.
+
+<br clear="right">
+
+## Using it
+
+| Do this | To |
+| --- | --- |
+| Hold <kbd>fn</kbd>, speak, release | Dictate into the focused app |
+| Double-tap <kbd>fn</kbd> | Start hands-free dictation (🔒 in the pill); tap <kbd>fn</kbd> again to finish |
+| <kbd>Esc</kbd> while dictating | Cancel; nothing is typed |
+| Menu bar › Paste Last Transcript | Insert your previous dictation again |
+
+You can switch to "tap to start, tap to stop" mode and choose a different key (right ⌥, right ⌘, right ⌃, right ⇧…) in Settings › General.
+
+## Speech models
+
+<img src="docs/images/settings-models.png" width="460" align="right" alt="Models settings">
+
+| Model | Size | Languages | Speed (M4 Pro) |
+| --- | --- | --- | --- |
+| **Parakeet TDT 0.6B v3** (default) | 669 MB | English + 24 European, auto-detected | 11 s audio → 87 ms |
+| Whisper Large v3 Turbo | 574 MB | 99 languages, custom vocabulary | 11 s audio → ~0.5 s |
+| Whisper Small (English) | 190 MB | English | fast |
+| Whisper Base (English) | 60 MB | English | 11 s audio → 62 ms |
+
+Models are stored in `~/Library/Application Support/SpeakEverything/Models` and can be downloaded, switched and deleted in Settings › Models or from the menu bar.
+
+<br clear="right">
+
+## AI polish (optional)
+
+<img src="docs/images/settings-writing.png" width="460" align="right" alt="Writing settings">
+
+The built-in clean-up is instant and deterministic. To go further, the same way Willow does, connect a local LLM:
+
+```bash
+brew install ollama
+ollama serve &           # or open the Ollama app
+ollama pull qwen3:4b     # small and fast; qwen3:8b or gemma3 also work well
+```
+
+Then turn on Settings › Writing › **Polish dictation with a local AI model** and press *Test with a sample*. A warm 8B model adds about 0.5 s on an M4 Pro, and SpeakEverything loads it in the background as soon as you start talking. If the server is unreachable, or the model answers your text instead of cleaning it up, the plain transcript is used.
+
+<br clear="right">
+
+## Privacy
+
+- Audio is captured only while you dictate and is never written to disk.
+- Transcription happens on your Mac; the only network requests are model downloads from Hugging Face and, if you enable it, your own local LLM server.
+- History lives in `~/Library/Application Support/SpeakEverything/history.json` and can be turned off or cleared in Settings › History.
+- The log (`~/Library/Logs/SpeakEverything.log`) records timings and errors, never what you said.
+
+## Troubleshooting
+
+- **Nothing happens when I hold the key.** Check the menu bar icon menu: it says what's missing. After rebuilding the app, macOS treats it as a new program. Turn SpeakEverything off and on again in Privacy & Security › Accessibility, or reset it with:
+  ```bash
+  tccutil reset Accessibility io.github.muhammaddevops.speakeverything
+  ```
+- **The emoji picker or input-source switcher pops up.** Set "Press 🌐 key to" to "Do Nothing" (see *First run*), or pick another key.
+- **Apple's own Dictation starts as well.** Change or disable its shortcut in System Settings › Keyboard › Dictation.
+- **AirPods sound bad while dictating.** Bluetooth headsets switch to call quality while their mic is in use. Choose the built-in microphone in Settings › General.
+- **Wrong language.** Parakeet supports English and European languages only. For anything else, switch to Whisper Large v3 Turbo and optionally set the spoken language in Settings › Models.
+
+## Command-line tool
+
+`speak-cli` runs the same pipeline on audio files, which is handy for benchmarking models:
+
+```bash
+make cli
+.build/release/speak-cli models
+.build/release/speak-cli transcribe recording.m4a
+.build/release/speak-cli transcribe --model whisper-large-v3-turbo-q5_0 --language ar voice-note.wav
+.build/release/speak-cli transcribe --polish qwen3:8b memo.wav
+.build/release/speak-cli bench sample.wav
+```
+
+## Development
+
+```text
+Sources/
+  SpeakCore/          engine-independent core (unit-tested)
+    Engines/          Whisper + Parakeet via whisper.cpp
+    Audio/            voice-activity detection, trimming, normalisation
+    Text/             filler removal, voice commands, vocabulary, replacements, smart spacing
+    LLM/              optional Ollama / OpenAI-compatible polish with output guard
+    Hotkey/           push-to-talk / double-tap / hands-free state machine
+    Models/           model catalog
+  SpeakEverything/    the menu bar app (AppKit + SwiftUI)
+    Core/             event tap, microphone, paste, permissions, downloads, history
+    UI/               overlay pill, menu bar, settings, onboarding
+  speak-cli/          command-line tool
+Tests/SpeakCoreTests/ unit tests
+scripts/              fetch-whisper.sh, build-app.sh, make-icon.swift
+```
+
+```bash
+make test                     # unit tests
+make run                      # build and launch from build/
+SPEAK_VERBOSE=1 …             # show whisper.cpp / ggml logs
+SPEAK_SNAPSHOT_DIR=docs/images .build/release/SpeakEverything   # re-render the screenshots
+```
+
+To keep the Accessibility permission across rebuilds, sign with a stable identity: `SIGN_IDENTITY="Your Code Signing Cert" make app`.
+
+## How it works
+
+1. A Quartz event tap watches modifier keys system-wide (it never records what you type).
+2. While the key is held, `AVAudioEngine` captures the microphone and resamples it to 16 kHz mono.
+3. On release, an energy-based voice detector trims silence (and skips empty recordings that would make Whisper "hallucinate"), then the loaded model transcribes on the GPU via Metal.
+4. The text is cleaned up, optionally polished by a local LLM, spaced to fit the text around the cursor (read through the Accessibility API) and pasted with a synthetic ⌘V. Your clipboard is restored a moment later.
+
+## License
+
+SpeakEverything is released under the [MIT License](LICENSE). It builds on whisper.cpp/ggml (MIT), NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0) and OpenAI Whisper (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

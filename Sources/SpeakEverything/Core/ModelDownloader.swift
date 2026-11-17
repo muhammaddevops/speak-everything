@@ -1,0 +1,84 @@
+import Combine
+import Foundation
+import SpeakCore
+
+/// Downloads speech models from Hugging Face with progress reporting.
+final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDelegate {
+    @Published private(set) var progress: [String: Double] = [:]
+    @Published private(set) var errors: [String: String] = [:]
+    /// Bumped whenever a model is installed or removed so views re-check the disk.
+    @Published private(set) var revision = 0
+
+    var onInstalled: ((ModelInfo) -> Void)?
+
+    private var tasks: [Int: ModelInfo] = [:]
+    private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
+
+    func isDownloading(_ model: ModelInfo) -> Bool { progress[model.id] != nil }
+
+    func download(_ model: ModelInfo) {
+        guard !isDownloading(model) else { return }
+        errors[model.id] = nil
+        progress[model.id] = 0
+        let task = session.downloadTask(with: model.url)
+        tasks[task.taskIdentifier] = model
+        task.resume()
+        Log.info("Downloading \(model.id) from \(model.url.absoluteString)")
+    }
+
+    func cancel(_ model: ModelInfo) {
+        session.getAllTasks { tasks in
+            DispatchQueue.main.async {
+                for task in tasks where self.tasks[task.taskIdentifier]?.id == model.id { task.cancel() }
+                self.progress[model.id] = nil
+            }
+        }
+    }
+
+    func delete(_ model: ModelInfo) {
+        try? FileManager.default.removeItem(at: ModelCatalog.localURL(for: model))
+        revision += 1
+    }
+
+    // MARK: URLSessionDownloadDelegate (delivered on the main queue)
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard let model = tasks[downloadTask.taskIdentifier] else { return }
+        let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : model.sizeBytes
+        progress[model.id] = min(1, Double(totalBytesWritten) / Double(expected))
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let model = tasks[downloadTask.taskIdentifier] else { return }
+        if let http = downloadTask.response as? HTTPURLResponse, http.statusCode != 200 {
+            errors[model.id] = "Download failed (HTTP \(http.statusCode))."
+            return
+        }
+        do {
+            let destination = ModelCatalog.localURL(for: model)
+            try FileManager.default.createDirectory(at: ModelCatalog.modelsDirectory, withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: location, to: destination)
+            guard ModelCatalog.isInstalled(model) else {
+                try? FileManager.default.removeItem(at: destination)
+                errors[model.id] = "The downloaded file is incomplete. Please try again."
+                return
+            }
+            Log.info("Installed \(model.id)")
+        } catch {
+            errors[model.id] = error.localizedDescription
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let model = tasks.removeValue(forKey: task.taskIdentifier) else { return }
+        progress[model.id] = nil
+        if let error = error as NSError?, error.code != NSURLErrorCancelled {
+            errors[model.id] = error.localizedDescription
+            Log.error("Download of \(model.id) failed: \(error.localizedDescription)")
+        }
+        revision += 1
+        if ModelCatalog.isInstalled(model) { onInstalled?(model) }
+    }
+}
