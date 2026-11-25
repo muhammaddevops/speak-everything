@@ -343,7 +343,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         if settings.smartSpacing, let around = services.focus.surroundingsOfCursor() {
             output = TextPostProcessor.adjustForInsertion(output, before: around.before, after: around.after)
         }
-        clipboard.insert(output, restoreClipboard: settings.restoreClipboard)
+        clipboard.insert(output, restoreClipboard: settings.restoreClipboard, targetBundleID: recordingContext.bundleID)
         lastTranscript = text
         if settings.keepHistory, let record { history.add(record) }
         refreshPhase()
