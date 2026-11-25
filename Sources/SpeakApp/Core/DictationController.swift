@@ -189,7 +189,9 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         // Let the menu close and focus return to the previous app first.
         scheduler.after(0.2) { [weak self] in
             guard let self else { return }
-            self.clipboard.insert(text, restoreClipboard: self.settings.restoreClipboard)
+            let bundleID = self.services.focus.frontmostApp()?.bundleID
+            self.clipboard.insert(TextSafety.prepareForPaste(text, bundleID: bundleID),
+                                  restoreClipboard: self.settings.restoreClipboard, targetBundleID: bundleID)
         }
     }
 
@@ -376,6 +378,8 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         if settings.smartSpacing, let around = services.focus.surroundingsOfCursor() {
             output = TextPostProcessor.adjustForInsertion(output, before: around.before, after: around.after)
         }
+        // No control characters anywhere, and no line breaks into a terminal (they'd run commands).
+        output = TextSafety.prepareForPaste(output, bundleID: front?.bundleID)
         clipboard.insert(output, restoreClipboard: settings.restoreClipboard, targetBundleID: front?.bundleID)
         refreshPhase()
         onOutcome?(.pasted(output))

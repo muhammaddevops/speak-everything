@@ -54,7 +54,7 @@ public enum TextPostProcessor {
         if options.voiceCommands { t = applyVoiceCommands(t) }
         t = applyVocabularyCasing(t, vocabulary: options.vocabulary)
         t = applyReplacements(t, options.replacements)
-        return tidy(t)
+        return TextSafety.removeControlCharacters(tidy(t))
     }
 
     /// Splits a free-form vocabulary field (commas or new lines) into terms.

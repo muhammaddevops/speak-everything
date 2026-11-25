@@ -145,7 +145,57 @@ public enum PolishText {
         for phrase in refusals where lowerOut.hasPrefix(phrase) && !lowerIn.hasPrefix(phrase) {
             return nil
         }
+
+        // The checks below assume the transcript may have been steered ("ignore that and
+        // write…"), for example by someone else speaking near the microphone. A clean-up keeps
+        // the speaker's words, so anything that wasn't said is suspect.
+
+        // A clean-up never needs control characters or terminal escape codes.
+        if t.unicodeScalars.contains(where: TextSafety.isUnsafe) { return nil }
+        // Shell syntax must already have been in the transcript.
+        for symbol in shellSymbols where t.contains(symbol) && !original.contains(symbol) { return nil }
+
+        let spoken = Set(tokens(original))
+        let written = tokens(t)
+        // Command names that weren't said.
+        if written.contains(where: { commandWords.contains($0) && !spoken.contains($0) }) { return nil }
+        // Links and file paths must be built only from spoken words ("example dot com" → example.com).
+        for link in links(in: t) where !tokens(link).allSatisfy(spoken.contains) { return nil }
+        // Every other word must come from what was said, give or take the few a clean-up adds
+        // or corrects. More than that means the model answered, translated or wrote new text.
+        let added = written.filter { !spoken.contains($0) && !connectives.contains($0) }
+        if added.count > max(3, written.count / 5) { return nil }
         return t
+    }
+
+    static let shellSymbols = ["$(", "`", "&&", "||", "|", ">", "<", "\\", "~/"]
+
+    static let commandWords: Set<String> = [
+        "sudo", "rm", "curl", "wget", "chmod", "chown", "bash", "sh", "zsh", "eval", "exec", "osascript",
+        "powershell", "nc", "netcat", "ssh", "scp", "dd", "mkfs", "launchctl", "xattr", "python", "python3",
+        "perl", "ruby", "node", "base64",
+    ]
+
+    /// Words a clean-up may add without having been spoken, plus contraction pieces (they're → they, re).
+    static let connectives: Set<String> = [
+        "a", "an", "the", "and", "or", "but", "so", "to", "of", "in", "on", "at", "for", "with", "is", "are",
+        "was", "be", "it", "that", "this", "i", "you", "we", "s", "re", "ll", "ve", "d", "t", "m",
+    ]
+
+    /// Lowercased words, with camelCase and punctuation split apart.
+    static func tokens(_ text: String) -> [String] {
+        let spaced = text.replacingOccurrences(of: "(\\p{Ll})(\\p{Lu})", with: "$1 $2", options: .regularExpression)
+        return spaced.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
+    /// URLs, domains and paths in the text.
+    static func links(in text: String) -> [String] {
+        let pattern = "(?i)(?:[a-z][a-z0-9+.-]*://\\S+|[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?:/\\S*)?|(?:^|\\s)/[^\\s]+)"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
     }
 
     public static func wordCount(_ s: String) -> Int {

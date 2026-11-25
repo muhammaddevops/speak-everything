@@ -160,6 +160,21 @@ final class DictationFlowTests: XCTestCase {
         XCTAssertEqual(h.parts.keyPoster.pastes, [])
     }
 
+    // Problem 5: terminals.
+
+    func testDictatingIntoATerminalNeverSendsANewline() {
+        let h = DictationHarness(replies: ["git status\nrm -rf build"]) { $0.voiceCommands = true }
+        h.parts.focus.front = FrontApp(name: "Terminal", bundleID: "com.apple.Terminal", processID: 99)
+        // The clean-up capitalises each new line before the terminal step joins them.
+        XCTAssertEqual(h.dictate(), .pasted("git status Rm -rf build"))
+        XCTAssertEqual(h.parts.keyPoster.pastes, ["git status Rm -rf build"])
+    }
+
+    func testEscapeCodesFromTheModelNeverReachThePaste() {
+        let h = DictationHarness(replies: ["done\u{1B}[201~ now"])
+        XCTAssertEqual(h.dictate(), .pasted("done now"))
+    }
+
     // Reliability.
 
     func testChangingTheKeyWhileRecordingStopsTheRecording() {
