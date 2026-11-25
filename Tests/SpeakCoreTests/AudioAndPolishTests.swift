@@ -95,6 +95,13 @@ final class AudioProcessingTests: XCTestCase {
         }
     }
 
+    /// The microphone gives pure digital silence for a moment as it switches on. That is not the
+    /// room: the log said -90 dBFS for a room at -63.
+    func testTheMicrophoneSwitchingOnIsNotTheRoom() throws {
+        let samples = [Float](repeating: 0, count: rate / 10) + (try clip("ptt-standup"))
+        XCTAssertEqual(AudioProcessing.analyzeSpeech(samples).backgroundDB, -63, accuracy: 4)
+    }
+
     func testRoomNoiseAndClicksAreNotSpeech() throws {
         // Keyboard clicks are louder than the quiet voices above, but far shorter than a syllable.
         for name in ["none-room-clicks", "none-silence", "none-hiss", "none-hum"] {

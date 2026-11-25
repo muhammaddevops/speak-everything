@@ -116,11 +116,20 @@ public enum AudioProcessing {
     static func roomLevel(_ levels: [Float], sorted: [Float], window: Int = 3) -> Float {
         var quietest = sorted[sorted.count / 10]
         guard levels.count >= window else { return quietest }
+        // Skip digital silence (below -80 dBFS): the microphone switching on, not the room.
+        let silence: Float = 0.0001
+        var run = 0
         var sum: Float = 0
         for k in 0..<levels.count {
+            guard levels[k] >= silence else {
+                run = 0
+                sum = 0
+                continue
+            }
+            run += 1
             sum += levels[k] * levels[k]
-            if k >= window { sum -= levels[k - window] * levels[k - window] }
-            if k >= window - 1 { quietest = min(quietest, (max(0, sum) / Float(window)).squareRoot()) }
+            if run > window { sum -= levels[k - window] * levels[k - window] }
+            if run >= window { quietest = min(quietest, (max(0, sum) / Float(window)).squareRoot()) }
         }
         return quietest
     }
