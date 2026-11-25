@@ -2,45 +2,7 @@ import CryptoKit
 import XCTest
 @testable import SpeakApp
 import SpeakCore
-
-/// Serves canned responses so downloads can be tested without the network.
-final class StubURLProtocol: URLProtocol {
-    struct Reply {
-        var status: Int
-        var body: Data
-    }
-
-    nonisolated(unsafe) static var replies: [String: Reply] = [:]
-    nonisolated(unsafe) static var requests: [URLRequest] = []
-    static let lock = NSLock()
-
-    static func reset() {
-        lock.lock(); replies = [:]; requests = []; lock.unlock()
-    }
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        Self.lock.lock()
-        Self.requests.append(request)
-        let reply = Self.replies[request.url?.absoluteString ?? ""] ?? Reply(status: 404, body: Data())
-        Self.lock.unlock()
-        let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1",
-                                       headerFields: ["Content-Length": "\(reply.body.count)"])!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: reply.body)
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
-
-    static func configuration() -> URLSessionConfiguration {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [StubURLProtocol.self]
-        return config
-    }
-}
+import SpeakTestSupport
 
 /// Problem 2: a download is only installed when it matches the pinned checksum.
 final class ModelDownloadTests: XCTestCase {
@@ -66,7 +28,7 @@ final class ModelDownloadTests: XCTestCase {
 
     private func download(serving body: Data, status: Int = 200) -> (ModelDownloader, ModelInfo) {
         let model = model
-        StubURLProtocol.replies[model.url.absoluteString] = .init(status: status, body: body)
+        StubURLProtocol.reply(to: model.url.absoluteString, with: .init(status: status, body: body))
         let downloader = ModelDownloader(modelsDirectory: dir, configuration: StubURLProtocol.configuration())
         let installed = expectation(description: "download finished")
         var fulfilled = false

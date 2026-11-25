@@ -318,6 +318,16 @@ struct WritingSettingsView: View {
                 }
                 TextField("Address", text: $settings.polishBaseURL)
                     .onSubmit { refreshModels() }
+                    .onChange(of: settings.polishBaseURL) { _, _ in settings.polishAllowRemote = false }
+                if !PolishText.isLocalAddress(settings.polishBaseURL) {
+                    Toggle("Send dictations to another machine", isOn: $settings.polishAllowRemote)
+                        .onChange(of: settings.polishAllowRemote) { _, _ in refreshModels() }
+                    Text(settings.polishBaseURL.lowercased().hasPrefix("https://")
+                         ? "This address isn't this Mac. With this on, everything you dictate is sent there."
+                         : "This address isn't this Mac and isn't encrypted (http). With this on, everything you dictate is sent there in plain text.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
                 HStack {
                     Picker("Model", selection: $settings.polishModel) {
                         Text("Choose a model…").tag("")

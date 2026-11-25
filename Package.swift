@@ -50,7 +50,7 @@ let package = Package(
         .executableTarget(name: "SpeakEverythingTestHost", dependencies: ["SpeakApp", "SpeakCore", "SpeakTestSupport"]),
         .executableTarget(name: "speak-cli", dependencies: ["SpeakCore"]),
         .testTarget(name: "SpeakTextTests", dependencies: ["SpeakText"]),
-        .testTarget(name: "SpeakCoreTests", dependencies: ["SpeakCore"]),
+        .testTarget(name: "SpeakCoreTests", dependencies: ["SpeakCore", "SpeakTestSupport"]),
         .testTarget(name: "SpeakAppTests", dependencies: ["SpeakApp", "SpeakCore", "SpeakTestSupport"]),
     ]
 )

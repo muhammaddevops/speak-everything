@@ -28,14 +28,22 @@ public struct PolishConfig: Codable, Equatable, Sendable {
     public var provider: PolishProvider
     public var baseURL: String
     public var model: String
+    /// Overall deadline for one request, in seconds.
     public var timeout: TimeInterval
+    /// Whether dictations may be sent to an address that isn't this Mac. Off unless the user
+    /// switches it on for that server.
+    public var allowRemote: Bool
 
-    public init(provider: PolishProvider, baseURL: String, model: String, timeout: TimeInterval = 8) {
+    public init(provider: PolishProvider, baseURL: String, model: String, timeout: TimeInterval = 8,
+                allowRemote: Bool = false) {
         self.provider = provider
         self.baseURL = baseURL
         self.model = model
         self.timeout = timeout
+        self.allowRemote = allowRemote
     }
+
+    public var isLocal: Bool { PolishText.isLocalAddress(baseURL) }
 }
 
 /// Where the text is going, used to pick an appropriate writing style.
@@ -60,21 +68,38 @@ public struct PolishContext: Sendable {
     }
 }
 
-public enum PolishError: LocalizedError {
+public enum PolishError: LocalizedError, Equatable {
     case badURL
     case server(String)
     case rejected
+    case remoteNotAllowed
+    case responseTooLarge
+    case timedOut
 
     public var errorDescription: String? {
         switch self {
         case .badURL: return "The LLM server URL is invalid."
         case .server(let message): return message
         case .rejected: return "The LLM response didn't look like a clean-up of the transcript, so it was ignored."
+        case .remoteNotAllowed: return "The AI server address isn't on this Mac. Switch on “Send dictations to another machine” to use it."
+        case .responseTooLarge: return "The AI server sent back far more text than a clean-up needs, so it was ignored."
+        case .timedOut: return "The AI server took too long to answer."
         }
     }
 }
 
 public enum PolishText {
+    /// Whether an AI server address points at this Mac. Only http(s) to localhost, 127.0.0.1,
+    /// ::1 or a `.localhost` name counts; anything else (LAN addresses, `.local` names, the
+    /// internet, 0.0.0.0) is another machine.
+    public static func isLocalAddress(_ base: String) -> Bool {
+        guard let components = URLComponents(string: base.trimmingCharacters(in: .whitespaces)),
+              let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              var host = components.host?.lowercased(), !host.isEmpty else { return false }
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        return host == "localhost" || host == "127.0.0.1" || host == "::1" || host.hasSuffix(".localhost")
+    }
+
     public static let systemPrompt = """
     You turn raw dictated speech into clean written text, exactly as the speaker would have typed it.
 

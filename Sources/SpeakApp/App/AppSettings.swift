@@ -22,6 +22,8 @@ final class AppSettings: ObservableObject {
     @Published var polishProvider: PolishProvider { didSet { defaults.set(polishProvider.rawValue, forKey: "polishProvider") } }
     @Published var polishBaseURL: String { didSet { defaults.set(polishBaseURL, forKey: "polishBaseURL") } }
     @Published var polishModel: String { didSet { defaults.set(polishModel, forKey: "polishModel") } }
+    /// The user agreed to send dictations to the AI server at `polishBaseURL` although it isn't this Mac.
+    @Published var polishAllowRemote: Bool { didSet { defaults.set(polishAllowRemote, forKey: "polishAllowRemote") } }
     @Published var keepHistory: Bool { didSet { defaults.set(keepHistory, forKey: "keepHistory") } }
     @Published var onboardingCompleted: Bool { didSet { defaults.set(onboardingCompleted, forKey: "onboardingCompleted") } }
 
@@ -46,6 +48,7 @@ final class AppSettings: ObservableObject {
         polishProvider = PolishProvider(rawValue: defaults.string(forKey: "polishProvider") ?? "") ?? .ollama
         polishBaseURL = defaults.string(forKey: "polishBaseURL") ?? PolishProvider.ollama.defaultBaseURL
         polishModel = defaults.string(forKey: "polishModel") ?? ""
+        polishAllowRemote = bool("polishAllowRemote", false)
         keepHistory = bool("keepHistory", true)
         onboardingCompleted = bool("onboardingCompleted", false)
     }
@@ -68,7 +71,7 @@ final class AppSettings: ObservableObject {
     }
 
     var polishConfig: PolishConfig {
-        PolishConfig(provider: polishProvider, baseURL: polishBaseURL, model: polishModel)
+        PolishConfig(provider: polishProvider, baseURL: polishBaseURL, model: polishModel, allowRemote: polishAllowRemote)
     }
 
     var polishReady: Bool { polishEnabled && !polishModel.isEmpty }

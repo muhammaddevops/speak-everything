@@ -15,7 +15,11 @@ public final class LLMPolisher: @unchecked Sendable {
         PolishText.userPrompt(text, context: context)
     }
 
+    /// A clean-up is a few hundred bytes; anything far bigger is not a clean-up.
+    static let maxResponseBytes = 64 * 1024
+
     public func polish(_ text: String, context: PolishContext, config: PolishConfig) async throws -> String {
+        try Self.checkAllowed(config)
         let messages: [[String: String]] = [
             ["role": "system", "content": PolishText.systemPrompt],
             ["role": "user", "content": PolishText.userPrompt(text, context: context)],
@@ -31,26 +35,27 @@ public final class LLMPolisher: @unchecked Sendable {
 
     /// Loads the model into memory ahead of time so the first polish isn't slow.
     public func preload(config: PolishConfig) async {
-        guard config.provider == .ollama, !config.model.isEmpty,
+        guard config.provider == .ollama, !config.model.isEmpty, (try? Self.checkAllowed(config)) != nil,
               let url = URL(string: PolishText.ollamaBase(config.baseURL) + "/api/generate") else { return }
         var request = URLRequest(url: url, timeoutInterval: 60)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["model": config.model, "keep_alive": "30m"])
-        _ = try? await session.data(for: request)
+        _ = try? await fetch(request, deadline: 60)
     }
 
     public func availableModels(config: PolishConfig) async throws -> [String] {
+        try Self.checkAllowed(config)
         switch config.provider {
         case .ollama:
             guard let url = URL(string: PolishText.ollamaBase(config.baseURL) + "/api/tags") else { throw PolishError.badURL }
-            let (data, _) = try await session.data(for: URLRequest(url: url, timeoutInterval: 4))
+            let data = try await fetch(URLRequest(url: url, timeoutInterval: 4), deadline: 4)
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             let models = json?["models"] as? [[String: Any]] ?? []
             return models.compactMap { $0["name"] as? String }.sorted()
         case .openAICompatible:
             guard let url = URL(string: PolishText.trimSlash(config.baseURL) + "/models") else { throw PolishError.badURL }
-            let (data, _) = try await session.data(for: URLRequest(url: url, timeoutInterval: 4))
+            let data = try await fetch(URLRequest(url: url, timeoutInterval: 4), deadline: 4)
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             let models = json?["data"] as? [[String: Any]] ?? []
             return models.compactMap { $0["id"] as? String }.sorted()
@@ -108,11 +113,43 @@ public final class LLMPolisher: @unchecked Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, _) = try await session.data(for: request)
+        let data = try await fetch(request, deadline: timeout)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw PolishError.server("The LLM server returned invalid JSON.")
         }
         return json
+    }
+
+    /// Dictations stay on this Mac unless the user allowed this server.
+    static func checkAllowed(_ config: PolishConfig) throws {
+        if !config.isLocal && !config.allowRemote { throw PolishError.remoteNotAllowed }
+    }
+
+    /// Fetches a response with an overall deadline (a server trickling bytes can't hold the
+    /// dictation up), a size cap, and no redirects (a redirect could send the text elsewhere).
+    private func fetch(_ request: URLRequest, deadline: TimeInterval) async throws -> Data {
+        let session = session
+        return try await withThrowingTaskGroup(of: Data.self) { group in
+            group.addTask {
+                let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirects.shared)
+                if let http = response as? HTTPURLResponse, (300..<400).contains(http.statusCode) {
+                    throw PolishError.server("The AI server tried to redirect the request elsewhere, which isn't allowed.")
+                }
+                var data = Data()
+                for try await byte in bytes {
+                    data.append(byte)
+                    if data.count > Self.maxResponseBytes { throw PolishError.responseTooLarge }
+                }
+                return data
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(0.1, deadline) * 1_000_000_000))
+                throw PolishError.timedOut
+            }
+            defer { group.cancelAll() }
+            guard let data = try await group.next() else { throw PolishError.timedOut }
+            return data
+        }
     }
 
     // MARK: - Forwarders kept for callers and tests
@@ -124,4 +161,14 @@ public final class LLMPolisher: @unchecked Sendable {
     public static func wordCount(_ s: String) -> Int { PolishText.wordCount(s) }
 
     static func ollamaBase(_ base: String) -> String { PolishText.ollamaBase(base) }
+}
+
+/// Refuses every HTTP redirect.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let shared = NoRedirects()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        nil
+    }
 }
