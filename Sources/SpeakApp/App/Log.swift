@@ -13,8 +13,8 @@ public enum Log {
     }()
 
     private static let lock = NSLock()
-    private static var directory: URL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Logs", isDirectory: true)
+    /// Nothing is written to a file until this is set, so tests never touch the real log.
+    private static var directory: URL?
 
     /// Sets the folder the log file is written to. Called once at startup (tests use a temporary folder).
     public static func configure(directory: URL) {
@@ -23,10 +23,10 @@ public enum Log {
         lock.unlock()
     }
 
-    public static var fileURL: URL {
+    public static var fileURL: URL? {
         lock.lock()
         defer { lock.unlock() }
-        return directory.appendingPathComponent("SpeakEverything.log")
+        return directory?.appendingPathComponent("SpeakEverything.log")
     }
 
     public static func info(_ message: String) {
@@ -45,8 +45,8 @@ public enum Log {
     }
 
     private static func append(_ level: String, _ message: String) {
+        guard let url = fileURL else { return }
         let line = "\(formatter.string(from: Date())) \(level) \(message)\n"
-        let url = fileURL
         queue.async {
             guard let data = line.data(using: .utf8) else { return }
             let fm = FileManager.default

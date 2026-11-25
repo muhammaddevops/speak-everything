@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 import SpeakCore
 import SwiftUI
 
@@ -37,7 +36,7 @@ struct GeneralSettingsView: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var controller: DictationController
     @State private var devices: [AudioInputDevice] = []
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var launchAtLogin = false
     @State private var launchError: String?
 
     var body: some View {
@@ -81,16 +80,19 @@ struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { devices = controller.services.audio.inputDevices() }
+        .onAppear {
+            devices = controller.services.audio.inputDevices()
+            launchAtLogin = controller.services.loginItem.isEnabled
+        }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
         do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            try controller.services.loginItem.setEnabled(enabled)
             launchError = nil
         } catch {
             launchError = "Couldn't change login item: \(error.localizedDescription). Move SpeakEverything to Applications and try again."
-            launchAtLogin = SMAppService.mainApp.status == .enabled
+            launchAtLogin = controller.services.loginItem.isEnabled
         }
     }
 }
@@ -543,7 +545,7 @@ struct AboutSettingsView: View {
 
             Section("Troubleshooting") {
                 LabeledContent("Log file") {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Log.fileURL]) }
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Log.fileURL.map { [$0] } ?? []) }
                 }
                 Text("The log records timings and errors only, never what you said.")
                     .font(.caption).foregroundStyle(.secondary)

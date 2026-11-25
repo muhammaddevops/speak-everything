@@ -59,6 +59,8 @@ final class DictationController: ObservableObject, @unchecked Sendable {
 
     private var recordingStartedAt = Date()
     private var recordingContext = PolishContext(appName: nil, bundleID: nil)
+    /// The app in front when the dictation started: the only app it may be pasted into.
+    private var recordingFront: FrontApp?
     private var handsFree = false
     private var feedbackShown = false
     private var feedbackWork: ScheduledWork?
@@ -86,14 +88,25 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         services.hotkeys.trigger = settings.trigger
         services.hotkeys.handler = { [weak self] input in self?.handleHotkey(input) ?? false }
         services.audio.onLevel = { [weak self] level in self?.presenter.pushLevel(level) }
+        services.hotkeys.onInterrupted = { [weak self] triggerStillDown in
+            // macOS switched the tap off for a moment. If the key was let go meanwhile, finish
+            // the dictation as if the key-up had arrived, instead of recording on.
+            guard let self, !triggerStillDown else { return }
+            _ = self.handleHotkey(.triggerUp)
+        }
 
+        // Changing the key or mode mid-recording would leave nothing able to stop it.
         settings.$trigger.dropFirst().sink { [weak self] trigger in
-            self?.monitor.trigger = trigger
-            self?.machine.reset()
+            guard let self else { return }
+            self.monitor.trigger = trigger
+            self.machine.reset()
+            if self.recorder.isRecording { self.cancelRecording(userInitiated: false) }
         }.store(in: &cancellables)
         settings.$activationMode.dropFirst().sink { [weak self] mode in
-            self?.machine.mode = mode
-            self?.machine.reset()
+            guard let self else { return }
+            self.machine.mode = mode
+            self.machine.reset()
+            if self.recorder.isRecording { self.cancelRecording(userInitiated: false) }
         }.store(in: &cancellables)
     }
 
@@ -214,6 +227,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         engineHost.prewarmIfIdle()
 
         let front = services.focus.frontmostApp()
+        recordingFront = front
         recordingContext = PolishContext(appName: front?.name, bundleID: front?.bundleID)
 
         do {
@@ -249,7 +263,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
             guard let self, self.recorder.isRecording else { return }
             Log.info("Maximum recording length reached")
             self.machine.reset()
-            self.stopAndTranscribe()
+            self.stopAndTranscribe(reachedLimit: true)
         }
     }
 
@@ -271,7 +285,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         onOutcome?(.nothing(userInitiated ? "Cancelled" : "Discarded"))
     }
 
-    private func stopAndTranscribe() {
+    private func stopAndTranscribe(reachedLimit: Bool = false) {
         guard recorder.isRecording else { return }
         feedbackWork?.cancel()
         maxDurationWork?.cancel()
@@ -286,6 +300,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         let postOptions = settings.postProcessingOptions
         let polishConfig = settings.polishReady ? settings.polishConfig : nil
         let context = recordingContext
+        let front = recordingFront
         let modelName = settings.selectedModel.displayName
         let engineHost = engineHost
         let polisher = polisher
@@ -297,7 +312,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
             let analysis = AudioProcessing.analyzeSpeech(samples)
             guard analysis.hasSpeech else {
                 Log.info("No speech in \(String(format: "%.1f", audioSeconds)) s recording")
-                await MainActor.run { self.finishJob(text: nil, note: "No speech detected", record: nil) }
+                await MainActor.run { self.finishJob(text: nil, note: "No speech detected", record: nil, front: front, reachedLimit: reachedLimit) }
                 return
             }
             let audio = AudioProcessing.normalized(Array(samples[analysis.speechRange]))
@@ -324,28 +339,44 @@ final class DictationController: ObservableObject, @unchecked Sendable {
                 let record = HistoryEntry(date: Date(), text: finalText, appName: context.appName,
                                           audioSeconds: audioSeconds, processingMs: totalMs,
                                           model: modelName, polished: polished)
-                await MainActor.run { self.finishJob(text: finalText, note: "No speech detected", record: record) }
+                await MainActor.run { self.finishJob(text: finalText, note: "No speech detected", record: record, front: front, reachedLimit: reachedLimit) }
             } catch {
                 Log.error("Transcription failed: \(error.localizedDescription)")
-                await MainActor.run { self.finishJob(text: nil, note: "Transcription failed", record: nil) }
+                await MainActor.run { self.finishJob(text: nil, note: "Transcription failed", record: nil, front: front, reachedLimit: reachedLimit) }
             }
         }
     }
 
-    private func finishJob(text: String?, note: String, record: HistoryEntry?) {
+    private func finishJob(text: String?, note: String, record: HistoryEntry?, front: FrontApp?, reachedLimit: Bool) {
         activeJobs = max(0, activeJobs - 1)
         guard let text, !text.isEmpty else {
             refreshPhase(note: note)
             onOutcome?(.nothing(note))
             return
         }
+        lastTranscript = text
+        if settings.keepHistory, let record { history.add(record) }
+
+        // Only ever paste into the app you were dictating into. If you switched apps while it
+        // was transcribing, or a forgotten hands-free session hit the time limit, leave the text
+        // on the clipboard (this Mac only) for you to paste yourself.
+        let switchedApps = front != nil && services.focus.frontmostApp()?.processID != front?.processID
+        if switchedApps || reachedLimit {
+            clipboard.copy(text, localOnly: true)
+            refreshPhase()
+            let why = reachedLimit ? "Reached the 10-minute limit" : "You switched apps"
+            presenter.flash(reachedLimit ? "Copied: reached the 10-minute limit" : "Copied, not pasted: you switched apps",
+                            symbol: "doc.on.clipboard", duration: 2.5)
+            Log.info("\(why); copied instead of pasted")
+            onOutcome?(.copied(text, note: "\(why), so it was copied instead of pasted"))
+            return
+        }
+
         var output = text
         if settings.smartSpacing, let around = services.focus.surroundingsOfCursor() {
             output = TextPostProcessor.adjustForInsertion(output, before: around.before, after: around.after)
         }
-        clipboard.insert(output, restoreClipboard: settings.restoreClipboard, targetBundleID: recordingContext.bundleID)
-        lastTranscript = text
-        if settings.keepHistory, let record { history.add(record) }
+        clipboard.insert(output, restoreClipboard: settings.restoreClipboard, targetBundleID: front?.bundleID)
         refreshPhase()
         onOutcome?(.pasted(output))
     }

@@ -11,9 +11,9 @@ public protocol HotkeySource: AnyObject {
     /// Called for every relevant key event, possibly off the main thread. Return `true` to
     /// swallow the event (only Esc while dictating is ever swallowed).
     var handler: ((HotkeyInput) -> Bool)? { get set }
-    /// Called on the main thread when macOS turned the tap off and back on; key-ups may have
-    /// been missed in between.
-    var onInterrupted: (() -> Void)? { get set }
+    /// Called on the main thread when macOS turned the tap off and back on, with whether the
+    /// dictation key is still held. A key-up may have been missed in between.
+    var onInterrupted: ((_ triggerStillDown: Bool) -> Void)? { get set }
     var isRunning: Bool { get }
     @discardableResult func start() -> Bool
     func stop()
@@ -96,6 +96,12 @@ extension PermissionsProvider {
     var allGranted: Bool { microphoneGranted && accessibilityGranted }
 }
 
+/// "Launch at login". Registering adds a login item and macOS shows a notification about it.
+public protocol LoginItemControl: AnyObject {
+    var isEnabled: Bool { get }
+    func setEnabled(_ enabled: Bool) throws
+}
+
 /// Time and delayed work, so tests can run on a virtual clock.
 public protocol Scheduler: AnyObject {
     /// Monotonic seconds.
@@ -140,16 +146,19 @@ public struct SystemServices {
     public var keyPoster: KeyPoster
     public var focus: FocusReader
     public var permissions: PermissionsProvider
+    public var loginItem: LoginItemControl
     public var scheduler: Scheduler
 
     public init(hotkeys: HotkeySource, audio: AudioSource, pasteboard: NSPasteboard, keyPoster: KeyPoster,
-                focus: FocusReader, permissions: PermissionsProvider, scheduler: Scheduler = MainScheduler()) {
+                focus: FocusReader, permissions: PermissionsProvider, loginItem: LoginItemControl,
+                scheduler: Scheduler = MainScheduler()) {
         self.hotkeys = hotkeys
         self.audio = audio
         self.pasteboard = pasteboard
         self.keyPoster = keyPoster
         self.focus = focus
         self.permissions = permissions
+        self.loginItem = loginItem
         self.scheduler = scheduler
     }
 }

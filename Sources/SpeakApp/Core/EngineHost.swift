@@ -38,13 +38,16 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
     let modelsDirectory: URL
     private let loader: Loader
     private let warmUp: (TranscriptionEngine) -> Void
+    private let checksumMatches: (ModelInfo, URL) -> Bool
 
     init(modelsDirectory: URL = ModelCatalog.modelsDirectory,
          loader: @escaping Loader = { try EngineFactory.load($0, from: $1) },
-         warmUp: @escaping (TranscriptionEngine) -> Void = EngineFactory.warmUp) {
+         warmUp: @escaping (TranscriptionEngine) -> Void = EngineFactory.warmUp,
+         checksumMatches: @escaping (ModelInfo, URL) -> Bool = ModelVerifier.matches) {
         self.modelsDirectory = modelsDirectory
         self.loader = loader
         self.warmUp = warmUp
+        self.checksumMatches = checksumMatches
     }
 
     /// Files already checked in this run, by path, size, modification date and inode, so
@@ -59,7 +62,7 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
         let fingerprint = "\(model.sha256)|\(size)|\(modified)|\(inode)"
         if verifiedFiles[url.path] == fingerprint { return true }
         let started = Date()
-        guard ModelVerifier.matches(model, at: url) else { return false }
+        guard checksumMatches(model, url) else { return false }
         verifiedFiles[url.path] = fingerprint
         Log.info("Verified \(model.id) checksum in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
         return true

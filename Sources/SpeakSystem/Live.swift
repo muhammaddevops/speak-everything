@@ -10,6 +10,7 @@ extension SystemServices {
                        pasteboard: .general,
                        keyPoster: LiveKeyPoster(),
                        focus: LiveFocusReader(),
-                       permissions: LivePermissions())
+                       permissions: LivePermissions(),
+                       loginItem: LiveLoginItem())
     }
 }

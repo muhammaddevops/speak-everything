@@ -9,7 +9,7 @@ import SpeakCore
 public final class FakeHotkeySource: HotkeySource {
     public var trigger: TriggerKey = .fn
     public var handler: ((HotkeyInput) -> Bool)?
-    public var onInterrupted: (() -> Void)?
+    public var onInterrupted: ((_ triggerStillDown: Bool) -> Void)?
     public private(set) var isRunning = false
     /// What `start()` returns, like the real tap before Accessibility is allowed.
     public var canStart = true
@@ -35,7 +35,7 @@ public final class FakeHotkeySource: HotkeySource {
         return swallow
     }
 
-    public func interrupt() { onInterrupted?() }
+    public func interrupt(triggerStillDown: Bool) { onInterrupted?(triggerStillDown) }
 }
 
 /// "Records" whatever samples were queued, so speech comes from files instead of the microphone.
@@ -118,6 +118,12 @@ public final class FakePermissions: PermissionsProvider {
     public func requestListenEventAccess() {}
 }
 
+public final class FakeLoginItem: LoginItemControl {
+    public private(set) var isEnabled = false
+    public init() {}
+    public func setEnabled(_ enabled: Bool) throws { isEnabled = enabled }
+}
+
 /// A clock that only moves when told to. Work runs synchronously inside `advance(by:)`.
 public final class ManualScheduler: Scheduler {
     private struct Item {
@@ -177,7 +183,8 @@ public extension SystemServices {
         let parts = FakeParts()
         let services = SystemServices(hotkeys: parts.hotkeys, audio: parts.audio, pasteboard: parts.pasteboard,
                                       keyPoster: parts.keyPoster, focus: parts.focus,
-                                      permissions: parts.permissions, scheduler: scheduler)
+                                      permissions: parts.permissions, loginItem: parts.loginItem,
+                                      scheduler: scheduler)
         return (services, parts)
     }
 }
@@ -189,14 +196,17 @@ public final class FakeParts {
     public lazy var keyPoster = RecordingKeyPoster(pasteboard: pasteboard)
     public let focus = FakeFocusReader()
     public let permissions = FakePermissions()
+    public let loginItem = FakeLoginItem()
 
     public init() {}
 
     deinit { pasteboard.releaseGlobally() }
 }
 
-/// A tone loud enough to count as speech for the voice detector.
-public func syntheticSpeech(seconds: Double = 1.5) -> [Float] {
-    let n = Int(seconds * AudioProcessing.sampleRate)
-    return (0..<n).map { 0.3 * sin(Float($0) * 2 * .pi * 220 / Float(AudioProcessing.sampleRate)) }
+/// A tone between two stretches of silence, which the voice detector counts as speech.
+public func syntheticSpeech(seconds: Double = 1) -> [Float] {
+    let rate = AudioProcessing.sampleRate
+    let silence = [Float](repeating: 0, count: Int(rate))
+    let tone = (0..<Int(seconds * rate)).map { 0.2 * sin(Float($0) * 2 * .pi * 220 / Float(rate)) }
+    return silence + tone + silence
 }

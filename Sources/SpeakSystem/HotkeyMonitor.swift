@@ -14,7 +14,7 @@ final class HotkeyMonitor: HotkeySource {
     }
     /// Called on the main thread for every relevant key event. Return `true` to swallow the event.
     var handler: ((HotkeyInput) -> Bool)?
-    var onInterrupted: (() -> Void)?
+    var onInterrupted: ((_ triggerStillDown: Bool) -> Void)?
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -61,9 +61,11 @@ final class HotkeyMonitor: HotkeySource {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            // Key-ups may have been missed while the tap was off.
-            triggerIsDown = false
-            DispatchQueue.main.async { [weak self] in self?.onInterrupted?() }
+            // A key-up may have been missed while the tap was off: report whether the key is
+            // still held, read from the current keyboard state.
+            let stillDown = trigger.isDown(flags: CGEventSource.flagsState(.combinedSessionState))
+            triggerIsDown = stillDown
+            DispatchQueue.main.async { [weak self] in self?.onInterrupted?(stillDown) }
             return Unmanaged.passUnretained(event)
 
         case .flagsChanged:
