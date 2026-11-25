@@ -1,10 +1,11 @@
 import AppKit
 import CoreGraphics
+import SpeakApp
 import SpeakCore
 
 /// Watches the keyboard system-wide with a Quartz event tap (needs Accessibility permission).
 /// Events are never modified; only Esc is swallowed while a dictation is in progress.
-final class HotkeyMonitor {
+final class HotkeyMonitor: HotkeySource {
     /// Stamped on the ⌘V events we synthesise so we don't react to our own paste.
     static let syntheticEventMarker: Int64 = 0x5350_4B45 // "SPKE"
 
@@ -13,6 +14,7 @@ final class HotkeyMonitor {
     }
     /// Called on the main thread for every relevant key event. Return `true` to swallow the event.
     var handler: ((HotkeyInput) -> Bool)?
+    var onInterrupted: (() -> Void)?
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -59,6 +61,9 @@ final class HotkeyMonitor {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            // Key-ups may have been missed while the tap was off.
+            triggerIsDown = false
+            DispatchQueue.main.async { [weak self] in self?.onInterrupted?() }
             return Unmanaged.passUnretained(event)
 
         case .flagsChanged:

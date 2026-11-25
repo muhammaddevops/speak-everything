@@ -9,8 +9,8 @@ struct OnboardingView: View {
     @EnvironmentObject var controller: DictationController
     var onDone: () -> Void
 
-    @State private var mic = Permissions.microphoneGranted
-    @State private var accessibility = Permissions.accessibilityGranted
+    @State private var mic = false
+    @State private var accessibility = false
     @State private var tryText = ""
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -34,13 +34,13 @@ struct OnboardingView: View {
                 Step(number: 1, title: "Allow the microphone",
                      detail: "SpeakEverything only listens while you hold the dictation key.",
                      done: mic) {
-                    Button("Allow") { Permissions.requestMicrophone { mic = $0 } }
+                    Button("Allow") { controller.services.permissions.requestMicrophone { mic = $0 } }
                 }
 
                 Step(number: 2, title: "Allow Accessibility",
                      detail: "Lets SpeakEverything notice the dictation key and type into other apps. Switch on SpeakEverything in the list that opens.",
                      done: accessibility && controller.hotkeyAvailable) {
-                    Button("Open Settings") { Permissions.requestAccessibility() }
+                    Button("Open Settings") { controller.services.permissions.requestAccessibility() }
                 }
 
                 Step(number: 3, title: "Download the speech model",
@@ -101,15 +101,18 @@ struct OnboardingView: View {
         }
         .padding(24)
         .frame(width: 600)
-        .onReceive(timer) { _ in
-            mic = Permissions.microphoneGranted
-            accessibility = Permissions.accessibilityGranted
-        }
+        .onAppear(perform: refreshPermissions)
+        .onReceive(timer) { _ in refreshPermissions() }
+    }
+
+    private func refreshPermissions() {
+        mic = controller.services.permissions.microphoneGranted
+        accessibility = controller.services.permissions.accessibilityGranted
     }
 
     private var isInstalled: Bool {
         _ = downloader.revision
-        return ModelCatalog.isInstalled(model)
+        return downloader.isInstalled(model)
     }
 
     private var tryHint: String {

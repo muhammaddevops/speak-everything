@@ -1,15 +1,19 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import SpeakApp
 
-enum Permissions {
-    static var microphoneStatus: AVAuthorizationStatus {
-        AVCaptureDevice.authorizationStatus(for: .audio)
+final class LivePermissions: PermissionsProvider {
+    var microphoneStatus: MicrophoneStatus {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return .authorized
+        case .notDetermined: return .notDetermined
+        case .restricted: return .restricted
+        default: return .denied
+        }
     }
 
-    static var microphoneGranted: Bool { microphoneStatus == .authorized }
-
-    static func requestMicrophone(_ completion: @escaping (Bool) -> Void) {
+    func requestMicrophone(_ completion: @escaping (Bool) -> Void) {
         switch microphoneStatus {
         case .authorized:
             completion(true)
@@ -20,25 +24,25 @@ enum Permissions {
         case .denied:
             // Denied earlier, or the entry belongs to a build with a different signature.
             // The user just asked to allow it, so start over and ask again.
-            resetOwnEntry("Microphone")
+            Self.resetOwnEntry("Microphone")
             AVCaptureDevice.requestAccess(for: .audio) { granted in
                 DispatchQueue.main.async {
-                    if !granted { openPrivacyPane("Privacy_Microphone") }
+                    if !granted { Self.openPrivacyPane("Privacy_Microphone") }
                     completion(granted)
                 }
             }
-        default:
-            openPrivacyPane("Privacy_Microphone")
+        case .restricted:
+            Self.openPrivacyPane("Privacy_Microphone")
             completion(false)
         }
     }
 
     /// Needed to listen for the hotkey everywhere and to paste into other apps.
-    static var accessibilityGranted: Bool { AXIsProcessTrusted() }
+    var accessibilityGranted: Bool { AXIsProcessTrusted() }
 
-    static func requestAccessibility() {
-        if !promptForAccessibility() {
-            openPrivacyPane("Privacy_Accessibility")
+    func requestAccessibility() {
+        if !Self.promptForAccessibility() {
+            Self.openPrivacyPane("Privacy_Accessibility")
         }
     }
 
@@ -47,9 +51,13 @@ enum Permissions {
     /// switched on but doesn't apply to this one, and asking again just re-opens that dead entry.
     /// Not allowed means any entry is off or dead, so replace it with a fresh one for this build.
     /// This must happen before the first prompt in this process, never after it.
-    static func registerFreshAccessibilityEntry() {
-        resetOwnEntry("Accessibility")
-        promptForAccessibility()
+    func registerFreshAccessibilityEntry() {
+        Self.resetOwnEntry("Accessibility")
+        Self.promptForAccessibility()
+    }
+
+    func requestListenEventAccess() {
+        _ = CGRequestListenEventAccess()
     }
 
     /// Shows macOS's own "would like to control this computer" box, which also puts the app in
@@ -81,17 +89,11 @@ enum Permissions {
         return ok
     }
 
-    static var allGranted: Bool { microphoneGranted && accessibilityGranted }
-
     /// macOS shows the emoji picker or switches input source when 🌐 is pressed, unless
     /// System Settings › Keyboard › "Press 🌐 key to" is set to "Do Nothing".
-    static var globeKeyDoesNothing: Bool {
+    var globeKeyDoesNothing: Bool {
         let value = CFPreferencesCopyAppValue("AppleFnUsageType" as CFString, "com.apple.HIToolbox" as CFString)
         return (value as? NSNumber)?.intValue == 0
-    }
-
-    static func openKeyboardSettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
     }
 
     static func openPrivacyPane(_ anchor: String) {

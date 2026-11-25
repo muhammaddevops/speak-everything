@@ -16,14 +16,11 @@ struct HistoryEntry: Codable, Identifiable, Hashable {
 final class HistoryStore: ObservableObject {
     @Published private(set) var entries: [HistoryEntry] = []
     private let limit = 200
-    private let url: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SpeakEverything", isDirectory: true)
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base.appendingPathComponent("history.json")
-    }()
+    let url: URL
 
-    init() {
+    init(directory: URL) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        url = directory.appendingPathComponent("history.json")
         if let data = try? Data(contentsOf: url),
            let decoded = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
             entries = decoded

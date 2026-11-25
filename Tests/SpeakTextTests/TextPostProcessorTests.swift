@@ -1,5 +1,5 @@
 import XCTest
-@testable import SpeakCore
+@testable import SpeakText
 
 final class TextPostProcessorTests: XCTestCase {
     private func clean(_ text: String, _ options: PostProcessingOptions = PostProcessingOptions()) -> String {

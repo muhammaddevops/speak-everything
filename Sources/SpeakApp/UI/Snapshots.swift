@@ -1,18 +1,25 @@
 import AppKit
 import SwiftUI
 
-/// Developer tool: `SPEAK_SNAPSHOT_DIR=/tmp/shots SpeakEverything.app/Contents/MacOS/SpeakEverything`
-/// renders the overlay states and the main windows to PNG files (used for the README) and quits.
+/// Renders the overlay states and the main windows to PNG files (used for the README).
+/// Reached only through the test host (`SpeakEverythingTestHost --snapshots <dir>`), which passes
+/// fake services and temporary data, so a screenshot can never show real dictations.
 enum Snapshots {
-    static func render(to directory: String,
-                       settings: AppSettings,
-                       downloader: ModelDownloader,
-                       engineHost: EngineHost,
-                       history: HistoryStore,
-                       controller: DictationController,
-                       navigation: SettingsNavigation) {
-        let dir = URL(fileURLWithPath: directory, isDirectory: true)
+    @MainActor
+    static func render(to dir: URL, services: SystemServices, options: AppOptions) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let settings = AppSettings(defaults: options.defaults)
+        let history = HistoryStore(directory: options.dataDirectory)
+        for (text, app) in [("Let's move the stand-up to 10:30 tomorrow.", "Slack"),
+                            ("Thanks for the update, I'll review the draft this afternoon.", "Mail")] {
+            history.add(HistoryEntry(date: Date(), text: text, appName: app, audioSeconds: 3.2,
+                                     processingMs: 140, model: settings.selectedModel.displayName, polished: false))
+        }
+        let engineHost = EngineHost(modelsDirectory: options.modelsDirectory)
+        let downloader = ModelDownloader(modelsDirectory: options.modelsDirectory)
+        let controller = DictationController(settings: settings, engineHost: engineHost, history: history,
+                                             presenter: OverlayController(), services: services)
+        let navigation = SettingsNavigation()
 
         func overlay(_ mode: OverlayModel.Mode) -> some View {
             let model = OverlayModel()

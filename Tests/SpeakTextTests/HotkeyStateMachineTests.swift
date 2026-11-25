@@ -1,5 +1,5 @@
 import XCTest
-@testable import SpeakCore
+@testable import SpeakText
 
 final class HotkeyStateMachineTests: XCTestCase {
     func testHoldToTalk() {

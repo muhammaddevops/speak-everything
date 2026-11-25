@@ -33,6 +33,24 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
     // Only touched on main.
     private var requestedModelID: String?
 
+    typealias Loader = (ModelInfo, URL) throws -> TranscriptionEngine
+
+    let modelsDirectory: URL
+    private let loader: Loader
+    private let warmUp: (TranscriptionEngine) -> Void
+
+    init(modelsDirectory: URL = ModelCatalog.modelsDirectory,
+         loader: @escaping Loader = { try EngineFactory.load($0, from: $1) },
+         warmUp: @escaping (TranscriptionEngine) -> Void = EngineFactory.warmUp) {
+        self.modelsDirectory = modelsDirectory
+        self.loader = loader
+        self.warmUp = warmUp
+    }
+
+    func isInstalled(_ model: ModelInfo) -> Bool {
+        ModelCatalog.isInstalled(model, in: modelsDirectory)
+    }
+
     var isReady: Bool {
         if case .ready = state { return true }
         return false
@@ -40,7 +58,7 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
 
     /// Loads (and warms up) the model unless it is already the active one.
     func ensureLoaded(_ model: ModelInfo) {
-        guard ModelCatalog.isInstalled(model) else {
+        guard isInstalled(model) else {
             requestedModelID = model.id
             state = .missing(model.displayName)
             return
@@ -57,8 +75,8 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
                 self.engineModelID = nil
                 do {
                     let started = Date()
-                    let engine = try EngineFactory.load(model, from: ModelCatalog.localURL(for: model))
-                    EngineFactory.warmUp(engine)
+                    let engine = try self.loader(model, ModelCatalog.localURL(for: model, in: self.modelsDirectory))
+                    self.warmUp(engine)
                     self.engine = engine
                     self.engineModelID = model.id
                     self.lastUsed = Date()
@@ -108,7 +126,7 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
             let idleFor = Date().timeIntervalSince(self.lastUsed)
             guard idleFor >= idle else { return }
             let started = Date()
-            EngineFactory.warmUp(engine)
+            self.warmUp(engine)
             self.lastUsed = Date()
             Log.info("Pre-warmed model after \(Int(idleFor)) s unused in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
         }

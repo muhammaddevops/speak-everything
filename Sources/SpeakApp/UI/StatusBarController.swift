@@ -45,8 +45,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     private var statusLine: String {
-        if !Permissions.accessibilityGranted || !controller.hotkeyAvailable { return "⚠︎ Needs Accessibility permission" }
-        if !Permissions.microphoneGranted { return "⚠︎ Needs microphone permission" }
+        if !controller.services.permissions.accessibilityGranted || !controller.hotkeyAvailable { return "⚠︎ Needs Accessibility permission" }
+        if !controller.services.permissions.microphoneGranted { return "⚠︎ Needs microphone permission" }
         switch engineHost.state {
         case .ready:
             switch settings.activationMode {
@@ -82,7 +82,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         let modelItem = NSMenuItem(title: "Speech Model", action: nil, keyEquivalent: "")
         let modelMenu = NSMenu()
-        for model in ModelCatalog.all where ModelCatalog.isInstalled(model) {
+        for model in ModelCatalog.all where engineHost.isInstalled(model) {
             let entry = item(model.displayName, #selector(selectModel(_:)))
             entry.representedObject = model.id
             entry.state = model.id == settings.modelID ? .on : .off
@@ -117,7 +117,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func toggleDictation() { controller.toggleDictation() }
     @objc private func pasteLast() { controller.pasteLastTranscript() }
     @objc private func copyLast() {
-        if let text = controller.lastTranscript { TextInserter.copyToClipboard(text) }
+        if let text = controller.lastTranscript { controller.copyToClipboard(text) }
     }
     @objc private func selectModel(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String { settings.modelID = id }

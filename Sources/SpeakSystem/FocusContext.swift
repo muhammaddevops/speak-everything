@@ -1,16 +1,17 @@
 import AppKit
 import ApplicationServices
+import SpeakApp
 
 /// Reads the text around the cursor of the focused text field via the Accessibility API so a
 /// dictation can be spliced in with correct spacing. Many apps (especially Electron and web
 /// views) don't expose this; callers must treat `nil` as "unknown".
-enum FocusContext {
-    struct Surroundings {
-        var before: Character?
-        var after: Character?
+final class LiveFocusReader: FocusReader {
+    func frontmostApp() -> FrontApp? {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        return FrontApp(name: app.localizedName, bundleID: app.bundleIdentifier, processID: app.processIdentifier)
     }
 
-    static func surroundingsOfCursor() -> Surroundings? {
+    func surroundingsOfCursor() -> TextSurroundings? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.15)
 
@@ -50,6 +51,6 @@ enum FocusContext {
 
         let before = selection.location > 0 ? character(at: selection.location - 1) : nil
         let after = character(at: selection.location + selection.length)
-        return Surroundings(before: before, after: after)
+        return TextSurroundings(before: before, after: after)
     }
 }

@@ -204,3 +204,9 @@ private struct ThinkingDots: View {
         }
     }
 }
+
+extension OverlayController: FeedbackPresenter {
+    func pushLevel(_ level: Float) {
+        model.push(level)
+    }
+}

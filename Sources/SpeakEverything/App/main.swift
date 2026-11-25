@@ -1,6 +1,4 @@
-import AppKit
+import SpeakApp
+import SpeakSystem
 
-let app = NSApplication.shared
-let delegate = AppDelegate()
-app.delegate = delegate
-app.run()
+SpeakApp.run(services: .live(), options: .standard)

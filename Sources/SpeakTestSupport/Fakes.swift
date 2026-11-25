@@ -1,0 +1,202 @@
+import AppKit
+import SpeakApp
+import SpeakCore
+
+// Stand-ins for SpeakSystem used by the tests and the test host. None of them touch the
+// keyboard, the microphone, the real clipboard or any permission, so nothing here can prompt.
+
+/// A dictation key you press from code.
+public final class FakeHotkeySource: HotkeySource {
+    public var trigger: TriggerKey = .fn
+    public var handler: ((HotkeyInput) -> Bool)?
+    public var onInterrupted: (() -> Void)?
+    public private(set) var isRunning = false
+    /// What `start()` returns, like the real tap before Accessibility is allowed.
+    public var canStart = true
+    public private(set) var startAttempts = 0
+    /// Events the controller asked to swallow.
+    public private(set) var swallowed: [HotkeyInput] = []
+
+    public init() {}
+
+    @discardableResult
+    public func start() -> Bool {
+        startAttempts += 1
+        isRunning = canStart
+        return canStart
+    }
+
+    public func stop() { isRunning = false }
+
+    @discardableResult
+    public func send(_ input: HotkeyInput) -> Bool {
+        let swallow = handler?(input) ?? false
+        if swallow { swallowed.append(input) }
+        return swallow
+    }
+
+    public func interrupt() { onInterrupted?() }
+}
+
+/// "Records" whatever samples were queued, so speech comes from files instead of the microphone.
+public final class FakeAudioSource: AudioSource {
+    public var onLevel: ((Float) -> Void)?
+    public private(set) var isRecording = false
+    public var nextSamples: [Float] = []
+    public var failToStart: Error?
+    public private(set) var starts = 0
+
+    public init() {}
+
+    public func start(deviceUID: String?) throws {
+        if let failToStart { throw failToStart }
+        starts += 1
+        isRecording = true
+    }
+
+    @discardableResult
+    public func stop() -> [Float] {
+        guard isRecording else { return [] }
+        isRecording = false
+        return nextSamples
+    }
+
+    public func inputDevices() -> [AudioInputDevice] {
+        [AudioInputDevice(id: "fake-mic", name: "Fake microphone")]
+    }
+}
+
+/// Records each paste and what the clipboard held at that moment.
+public final class RecordingKeyPoster: KeyPoster {
+    public let pasteboard: NSPasteboard
+    public private(set) var pastes: [String] = []
+    public var onPaste: ((String) -> Void)?
+
+    public init(pasteboard: NSPasteboard) {
+        self.pasteboard = pasteboard
+    }
+
+    public func postPaste() {
+        let text = pasteboard.string(forType: .string) ?? ""
+        pastes.append(text)
+        onPaste?(text)
+    }
+}
+
+public final class FakeFocusReader: FocusReader {
+    public var front: FrontApp? = FrontApp(name: "TextEdit", bundleID: "com.apple.TextEdit", processID: 4242)
+    public var surroundings: TextSurroundings?
+    /// Seconds to block in `surroundingsOfCursor`, to simulate a slow app.
+    public var delay: TimeInterval = 0
+
+    public init() {}
+
+    public func frontmostApp() -> FrontApp? { front }
+
+    public func surroundingsOfCursor() -> TextSurroundings? {
+        if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+        return surroundings
+    }
+}
+
+public final class FakePermissions: PermissionsProvider {
+    public var microphoneStatus: MicrophoneStatus = .authorized
+    public var accessibilityGranted = true
+    public var globeKeyDoesNothing = true
+    public private(set) var freshAccessibilityRequests = 0
+    public private(set) var microphoneRequests = 0
+
+    public init() {}
+
+    public func requestMicrophone(_ completion: @escaping (Bool) -> Void) {
+        microphoneRequests += 1
+        completion(microphoneStatus == .authorized)
+    }
+
+    public func requestAccessibility() {}
+    public func registerFreshAccessibilityEntry() { freshAccessibilityRequests += 1 }
+    public func requestListenEventAccess() {}
+}
+
+/// A clock that only moves when told to. Work runs synchronously inside `advance(by:)`.
+public final class ManualScheduler: Scheduler {
+    private struct Item {
+        let due: TimeInterval
+        let order: Int
+        let work: () -> Void
+        let handle: ScheduledWork
+    }
+
+    public private(set) var now: TimeInterval = 1_000
+    private var items: [Item] = []
+    private var counter = 0
+
+    public init() {}
+
+    @discardableResult
+    public func after(_ delay: TimeInterval, _ work: @escaping () -> Void) -> ScheduledWork {
+        let handle = ScheduledWork()
+        counter += 1
+        items.append(Item(due: now + max(0, delay), order: counter, work: work, handle: handle))
+        return handle
+    }
+
+    public func advance(by seconds: TimeInterval) {
+        let target = now + seconds
+        while let next = items.filter({ $0.due <= target }).min(by: { ($0.due, $0.order) < ($1.due, $1.order) }) {
+            items.removeAll { $0.order == next.order }
+            now = max(now, next.due)
+            if !next.handle.isCancelled { next.work() }
+        }
+        now = target
+    }
+
+    public var pendingCount: Int { items.filter { !$0.handle.isCancelled }.count }
+}
+
+/// A speech engine that returns fixed text, so tests don't need a 670 MB model.
+public final class ScriptedEngine: TranscriptionEngine {
+    public var displayName: String { "Scripted" }
+    public var replies: [String]
+    public private(set) var calls = 0
+
+    public init(replies: [String]) {
+        self.replies = replies
+    }
+
+    public func transcribe(_ samples: [Float], options: TranscriptionOptions) throws -> String {
+        defer { calls += 1 }
+        guard !replies.isEmpty else { return "" }
+        return replies[min(calls, replies.count - 1)]
+    }
+}
+
+public extension SystemServices {
+    /// A full set of fakes around one private clipboard.
+    static func fakes(scheduler: Scheduler = MainScheduler()) -> (SystemServices, FakeParts) {
+        let parts = FakeParts()
+        let services = SystemServices(hotkeys: parts.hotkeys, audio: parts.audio, pasteboard: parts.pasteboard,
+                                      keyPoster: parts.keyPoster, focus: parts.focus,
+                                      permissions: parts.permissions, scheduler: scheduler)
+        return (services, parts)
+    }
+}
+
+public final class FakeParts {
+    public let hotkeys = FakeHotkeySource()
+    public let audio = FakeAudioSource()
+    public let pasteboard = NSPasteboard.withUniqueName()
+    public lazy var keyPoster = RecordingKeyPoster(pasteboard: pasteboard)
+    public let focus = FakeFocusReader()
+    public let permissions = FakePermissions()
+
+    public init() {}
+
+    deinit { pasteboard.releaseGlobally() }
+}
+
+/// A tone loud enough to count as speech for the voice detector.
+public func syntheticSpeech(seconds: Double = 1.5) -> [Float] {
+    let n = Int(seconds * AudioProcessing.sampleRate)
+    return (0..<n).map { 0.3 * sin(Float($0) * 2 * .pi * 220 / Float(AudioProcessing.sampleRate)) }
+}

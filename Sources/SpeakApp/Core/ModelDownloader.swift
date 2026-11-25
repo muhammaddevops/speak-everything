@@ -11,8 +11,18 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
 
     var onInstalled: ((ModelInfo) -> Void)?
 
+    let modelsDirectory: URL
+    private let configuration: URLSessionConfiguration
     private var tasks: [Int: ModelInfo] = [:]
-    private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
+    private lazy var session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
+
+    init(modelsDirectory: URL = ModelCatalog.modelsDirectory, configuration: URLSessionConfiguration = .default) {
+        self.modelsDirectory = modelsDirectory
+        self.configuration = configuration
+    }
+
+    func isInstalled(_ model: ModelInfo) -> Bool { ModelCatalog.isInstalled(model, in: modelsDirectory) }
+    func localURL(for model: ModelInfo) -> URL { ModelCatalog.localURL(for: model, in: modelsDirectory) }
 
     func isDownloading(_ model: ModelInfo) -> Bool { progress[model.id] != nil }
 
@@ -36,7 +46,7 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
     }
 
     func delete(_ model: ModelInfo) {
-        try? FileManager.default.removeItem(at: ModelCatalog.localURL(for: model))
+        try? FileManager.default.removeItem(at: localURL(for: model))
         revision += 1
     }
 
@@ -56,11 +66,11 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
             return
         }
         do {
-            let destination = ModelCatalog.localURL(for: model)
-            try FileManager.default.createDirectory(at: ModelCatalog.modelsDirectory, withIntermediateDirectories: true)
+            let destination = localURL(for: model)
+            try FileManager.default.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: destination)
             try FileManager.default.moveItem(at: location, to: destination)
-            guard ModelCatalog.isInstalled(model) else {
+            guard isInstalled(model) else {
                 try? FileManager.default.removeItem(at: destination)
                 errors[model.id] = "The downloaded file is incomplete. Please try again."
                 return
@@ -79,6 +89,6 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
             Log.error("Download of \(model.id) failed: \(error.localizedDescription)")
         }
         revision += 1
-        if ModelCatalog.isInstalled(model) { onInstalled?(model) }
+        if isInstalled(model) { onInstalled?(model) }
     }
 }

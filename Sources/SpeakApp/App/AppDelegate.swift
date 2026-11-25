@@ -4,39 +4,57 @@ import SpeakCore
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let settings = AppSettings()
-    private let history = HistoryStore()
-    private let engineHost = EngineHost()
-    private let downloader = ModelDownloader()
+    private let services: SystemServices
+    private let options: AppOptions
+    private let settings: AppSettings
+    private let history: HistoryStore
+    private let engineHost: EngineHost
+    private let downloader: ModelDownloader
     private let overlay = OverlayController()
     private let windows = WindowManager()
-    private var controller: DictationController!
+    private(set) var controller: DictationController!
     private var statusBar: StatusBarController?
     private var cancellables = Set<AnyCancellable>()
 
+    init(services: SystemServices, options: AppOptions) {
+        self.services = services
+        self.options = options
+        settings = AppSettings(defaults: options.defaults)
+        history = HistoryStore(directory: options.dataDirectory)
+        engineHost = EngineHost(modelsDirectory: options.modelsDirectory)
+        downloader = ModelDownloader(modelsDirectory: options.modelsDirectory)
+        super.init()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let snapshotDir = ProcessInfo.processInfo.environment["SPEAK_SNAPSHOT_DIR"] {
-            controller = DictationController(settings: settings, engineHost: engineHost, history: history, overlay: overlay)
-            Snapshots.render(to: snapshotDir, settings: settings, downloader: downloader, engineHost: engineHost,
-                             history: history, controller: controller, navigation: windows.navigation)
-            NSApp.terminate(nil)
-            return
-        }
-        if handOffToRunningInstance() { return }
+        if !options.headless, handOffToRunningInstance() { return }
 
         NSApp.setActivationPolicy(.accessory)
         installMainMenu()
 
-        controller = DictationController(settings: settings, engineHost: engineHost, history: history, overlay: overlay)
-        configureWindows()
-        statusBar = StatusBarController(controller: controller, settings: settings, engineHost: engineHost, windows: windows)
+        controller = DictationController(settings: settings, engineHost: engineHost, history: history,
+                                         presenter: overlay, services: services)
+        if !options.headless {
+            configureWindows()
+            statusBar = StatusBarController(controller: controller, settings: settings, engineHost: engineHost, windows: windows)
+        }
 
         controller.onNeedsAttention = { [weak self] reason in
-            guard let self else { return }
+            guard let self, !self.options.headless else { return }
             switch reason {
             case .microphone, .accessibility: self.windows.showOnboarding()
             case .model: self.settings.onboardingCompleted ? self.windows.showSettings(.models) : self.windows.showOnboarding()
             }
+        }
+
+        controller.onOutcome = { outcome in
+            let info: [String: String]
+            switch outcome {
+            case .pasted: info = ["outcome": "pasted"]
+            case .copied(_, let note): info = ["outcome": "copied", "note": note]
+            case .nothing(let note): info = ["outcome": "nothing", "note": note]
+            }
+            NotificationCenter.default.post(name: SpeakApp.dictationFinishedNotification, object: nil, userInfo: info)
         }
 
         downloader.onInstalled = { [weak self] model in
@@ -55,12 +73,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.startHotkeys()
         engineHost.ensureLoaded(settings.selectedModel)
 
+        let permissions = services.permissions
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-        Log.info("SpeakEverything \(version) launched · mic \(Permissions.microphoneGranted) · accessibility \(Permissions.accessibilityGranted) · model \(settings.modelID)")
+        Log.info("SpeakEverything \(version) launched · mic \(permissions.microphoneGranted) · accessibility \(permissions.accessibilityGranted) · model \(settings.modelID)")
 
-        if !settings.onboardingCompleted || !Permissions.allGranted || !ModelCatalog.isInstalled(settings.selectedModel) {
+        if !options.headless,
+           !settings.onboardingCompleted || !permissions.allGranted || !engineHost.isInstalled(settings.selectedModel) {
             windows.showOnboarding()
         }
+        NotificationCenter.default.post(name: SpeakApp.didLaunchNotification, object: nil)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -68,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !options.headless else { return false }
         windows.showSettings()
         return true
     }

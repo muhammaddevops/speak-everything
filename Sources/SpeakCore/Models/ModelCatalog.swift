@@ -87,12 +87,12 @@ public enum ModelCatalog {
         return base.appendingPathComponent("SpeakEverything/Models", isDirectory: true)
     }
 
-    public static func localURL(for model: ModelInfo) -> URL {
-        modelsDirectory.appendingPathComponent(model.fileName)
+    public static func localURL(for model: ModelInfo, in directory: URL = modelsDirectory) -> URL {
+        directory.appendingPathComponent(model.fileName)
     }
 
-    public static func isInstalled(_ model: ModelInfo) -> Bool {
-        let url = localURL(for: model)
+    public static func isInstalled(_ model: ModelInfo, in directory: URL = modelsDirectory) -> Bool {
+        let url = localURL(for: model, in: directory)
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = attrs[.size] as? NSNumber else { return false }
         return size.int64Value == model.sizeBytes

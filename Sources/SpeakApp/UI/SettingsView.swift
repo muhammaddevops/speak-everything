@@ -35,6 +35,7 @@ struct SettingsView: View {
 
 struct GeneralSettingsView: View {
     @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var controller: DictationController
     @State private var devices: [AudioInputDevice] = []
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var launchError: String?
@@ -80,7 +81,7 @@ struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { devices = AudioDevices.inputDevices() }
+        .onAppear { devices = controller.services.audio.inputDevices() }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
@@ -95,7 +96,8 @@ struct GeneralSettingsView: View {
 }
 
 struct GlobeKeyNotice: View {
-    @State private var ok = Permissions.globeKeyDoesNothing
+    @EnvironmentObject var controller: DictationController
+    @State private var ok = true
     private let timer = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -107,35 +109,39 @@ struct GlobeKeyNotice: View {
                         Text("Set System Settings › Keyboard › “Press 🌐 key to” to **Do Nothing**, otherwise macOS opens the emoji picker or switches input source when you release fn.")
                             .font(.callout)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("Open Keyboard Settings") { Permissions.openKeyboardSettings() }
+                        Button("Open Keyboard Settings") { SystemSettingsLinks.openKeyboardSettings() }
                     }
                 }
             }
         }
-        .onReceive(timer) { _ in ok = Permissions.globeKeyDoesNothing }
+        .onAppear { ok = controller.services.permissions.globeKeyDoesNothing }
+        .onReceive(timer) { _ in ok = controller.services.permissions.globeKeyDoesNothing }
     }
 }
 
 struct PermissionsStatusView: View {
     @EnvironmentObject var controller: DictationController
-    @State private var mic = Permissions.microphoneGranted
-    @State private var accessibility = Permissions.accessibilityGranted
+    @State private var mic = false
+    @State private var accessibility = false
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         Group {
             PermissionRow(title: "Microphone", detail: "To hear you while the key is held.", granted: mic) {
-                Permissions.requestMicrophone { mic = $0 }
+                controller.services.permissions.requestMicrophone { mic = $0 }
             }
             PermissionRow(title: "Accessibility", detail: "To notice the dictation key and paste into the app you're using.",
                           granted: accessibility && controller.hotkeyAvailable) {
-                Permissions.requestAccessibility()
+                controller.services.permissions.requestAccessibility()
             }
         }
-        .onReceive(timer) { _ in
-            mic = Permissions.microphoneGranted
-            accessibility = Permissions.accessibilityGranted
-        }
+        .onAppear(perform: refresh)
+        .onReceive(timer) { _ in refresh() }
+    }
+
+    private func refresh() {
+        mic = controller.services.permissions.microphoneGranted
+        accessibility = controller.services.permissions.accessibilityGranted
     }
 }
 
@@ -202,8 +208,8 @@ struct ModelsSettingsView: View {
                 LabeledContent("Engine", value: engineHost.state.description)
                 LabeledContent("Model folder") {
                     Button("Show in Finder") {
-                        try? FileManager.default.createDirectory(at: ModelCatalog.modelsDirectory, withIntermediateDirectories: true)
-                        NSWorkspace.shared.open(ModelCatalog.modelsDirectory)
+                        try? FileManager.default.createDirectory(at: downloader.modelsDirectory, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(downloader.modelsDirectory)
                     }
                 }
             }
@@ -220,7 +226,7 @@ struct ModelRow: View {
 
     var body: some View {
         let _ = downloader.revision // re-evaluate installation state after downloads/deletes
-        let installed = ModelCatalog.isInstalled(model)
+        let installed = downloader.isInstalled(model)
         let selected = settings.modelID == model.id
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: selected ? "largecircle.fill.circle" : "circle")
@@ -438,6 +444,7 @@ struct DictionarySettingsView: View {
 struct HistorySettingsView: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var history: HistoryStore
+    @EnvironmentObject var controller: DictationController
     @State private var confirmClear = false
 
     private static let dateFormatter: DateFormatter = {
@@ -472,7 +479,7 @@ struct HistorySettingsView: View {
                         }
                         Spacer()
                         Button {
-                            TextInserter.copyToClipboard(entry.text)
+                            controller.copyToClipboard(entry.text)
                         } label: {
                             Image(systemName: "doc.on.doc")
                         }
@@ -481,7 +488,7 @@ struct HistorySettingsView: View {
                     }
                     .padding(.vertical, 3)
                     .contextMenu {
-                        Button("Copy") { TextInserter.copyToClipboard(entry.text) }
+                        Button("Copy") { controller.copyToClipboard(entry.text) }
                         Button("Delete", role: .destructive) { history.remove(entry) }
                     }
                 }

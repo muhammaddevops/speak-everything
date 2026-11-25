@@ -2,6 +2,14 @@ import AppKit
 import Combine
 import SpeakCore
 
+/// What the dictation shows on screen: the overlay pill. Tests pass a recorder instead.
+protocol FeedbackPresenter: AnyObject {
+    func show(_ mode: OverlayModel.Mode)
+    func flash(_ text: String, symbol: String, duration: TimeInterval)
+    func hide()
+    func pushLevel(_ level: Float)
+}
+
 /// Orchestrates one dictation: hotkey → microphone → speech model → clean-up → paste.
 /// State is confined to the main thread; only the transcription itself runs elsewhere.
 final class DictationController: ObservableObject, @unchecked Sendable {
@@ -17,48 +25,67 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         case model
     }
 
+    /// How a dictation ended, for tests and the test host.
+    enum Outcome: Equatable {
+        case pasted(String)
+        /// Put on the clipboard instead of pasted, with the reason.
+        case copied(String, note: String)
+        case nothing(String)
+    }
+
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var hotkeyAvailable = false
     @Published private(set) var lastTranscript: String?
 
     /// Asks the app to show the relevant setup screen.
     var onNeedsAttention: ((Attention) -> Void)?
+    /// Called on the main thread after every dictation.
+    var onOutcome: ((Outcome) -> Void)?
 
     let settings: AppSettings
     let engineHost: EngineHost
     let history: HistoryStore
-    let overlay: OverlayController
+    let services: SystemServices
+    private let presenter: FeedbackPresenter
 
-    private let recorder = AudioRecorder()
-    private let monitor: HotkeyMonitor
+    private var recorder: AudioSource { services.audio }
+    private var monitor: HotkeySource { services.hotkeys }
+    private var permissions: PermissionsProvider { services.permissions }
+    private var scheduler: Scheduler { services.scheduler }
+    private let clipboard: ClipboardWriter
     private var machine: HotkeyStateMachine
-    private let polisher = LLMPolisher()
+    let polisher: LLMPolisher
     private var cancellables = Set<AnyCancellable>()
 
     private var recordingStartedAt = Date()
     private var recordingContext = PolishContext(appName: nil, bundleID: nil)
     private var handsFree = false
     private var feedbackShown = false
-    private var feedbackWork: DispatchWorkItem?
-    private var maxDurationWork: DispatchWorkItem?
-    private var tapRetryTimer: Timer?
+    private var feedbackWork: ScheduledWork?
+    private var maxDurationWork: ScheduledWork?
+    private var tapRetryWork: ScheduledWork?
     private var requestedListenAccess = false
     private var activeJobs = 0
 
-    private let maxRecordingSeconds: TimeInterval = 10 * 60
+    let maxRecordingSeconds: TimeInterval = 10 * 60
     /// Delay before showing the pill for a held key, so shortcuts like fn+⌫ stay invisible.
     private let holdFeedbackDelay: TimeInterval = 0.12
 
-    init(settings: AppSettings, engineHost: EngineHost, history: HistoryStore, overlay: OverlayController) {
+    init(settings: AppSettings, engineHost: EngineHost, history: HistoryStore, presenter: FeedbackPresenter,
+         services: SystemServices, polisher: LLMPolisher = LLMPolisher()) {
         self.settings = settings
         self.engineHost = engineHost
         self.history = history
-        self.overlay = overlay
-        self.monitor = HotkeyMonitor(trigger: settings.trigger)
+        self.presenter = presenter
+        self.services = services
+        self.polisher = polisher
+        self.clipboard = ClipboardWriter(pasteboard: services.pasteboard, keyPoster: services.keyPoster,
+                                         scheduler: services.scheduler)
         self.machine = HotkeyStateMachine(mode: settings.activationMode)
 
-        monitor.handler = { [weak self] input in self?.handleHotkey(input) ?? false }
-        recorder.onLevel = { [weak self] level in self?.overlay.model.push(level) }
+        services.hotkeys.trigger = settings.trigger
+        services.hotkeys.handler = { [weak self] input in self?.handleHotkey(input) ?? false }
+        services.audio.onLevel = { [weak self] level in self?.presenter.pushLevel(level) }
 
         settings.$trigger.dropFirst().sink { [weak self] trigger in
             self?.monitor.trigger = trigger
@@ -77,37 +104,44 @@ final class DictationController: ObservableObject, @unchecked Sendable {
     func startHotkeys() {
         if monitor.start() {
             hotkeyAvailable = true
-            tapRetryTimer?.invalidate()
-            tapRetryTimer = nil
+            tapRetryWork?.cancel()
+            tapRetryWork = nil
             return
         }
         hotkeyAvailable = false
-        guard tapRetryTimer == nil else { return }
+        guard tapRetryWork == nil else { return }
         Log.info("Keyboard monitoring unavailable until Accessibility permission is granted")
-        if !Permissions.accessibilityGranted {
+        if !permissions.accessibilityGranted {
             // Puts a working entry for this build in the Accessibility list and shows macOS's
             // prompt, so there is always something to switch on.
-            Permissions.registerFreshAccessibilityEntry()
+            permissions.registerFreshAccessibilityEntry()
             Log.info("Asked macOS for Accessibility permission")
         }
         // Pick the permission up as soon as it's granted, no relaunch needed.
-        tapRetryTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            guard let self, Permissions.accessibilityGranted else { return }
+        retryHotkeys()
+    }
+
+    private func retryHotkeys() {
+        tapRetryWork = scheduler.after(1.0) { [weak self] in
+            guard let self else { return }
+            guard self.permissions.accessibilityGranted else { return self.retryHotkeys() }
             if self.monitor.start() {
                 Log.info("Accessibility permission granted")
                 self.hotkeyAvailable = true
-                self.tapRetryTimer?.invalidate()
-                self.tapRetryTimer = nil
-            } else if !self.requestedListenAccess {
+                self.tapRetryWork = nil
+                return
+            }
+            if !self.requestedListenAccess {
                 Log.error("Accessibility is granted but the keyboard event tap could not be created; asking for Input Monitoring")
                 self.requestedListenAccess = true
-                _ = CGRequestListenEventAccess()
+                self.permissions.requestListenEventAccess()
             }
+            self.retryHotkeys()
         }
     }
 
     private func handleHotkey(_ input: HotkeyInput) -> Bool {
-        let (action, swallow) = machine.handle(input, at: ProcessInfo.processInfo.systemUptime)
+        let (action, swallow) = machine.handle(input, at: scheduler.now)
         if action != .none {
             // Leave the event-tap callback immediately; the work happens on the next run-loop turn.
             DispatchQueue.main.async { [weak self] in self?.perform(action) }
@@ -140,9 +174,14 @@ final class DictationController: ObservableObject, @unchecked Sendable {
     func pasteLastTranscript() {
         guard let text = lastTranscript ?? history.entries.first?.text else { return }
         // Let the menu close and focus return to the previous app first.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            TextInserter.insert(text, restoreClipboard: self?.settings.restoreClipboard ?? true)
+        scheduler.after(0.2) { [weak self] in
+            guard let self else { return }
+            self.clipboard.insert(text, restoreClipboard: self.settings.restoreClipboard)
         }
+    }
+
+    func copyToClipboard(_ text: String) {
+        clipboard.copy(text)
     }
 
     // MARK: - Recording
@@ -153,20 +192,20 @@ final class DictationController: ObservableObject, @unchecked Sendable {
             refreshPhase()
             return
         }
-        guard Permissions.microphoneGranted else {
+        guard permissions.microphoneGranted else {
             machine.reset()
-            if Permissions.microphoneStatus == .notDetermined {
-                Permissions.requestMicrophone { _ in }
+            if permissions.microphoneStatus == .notDetermined {
+                permissions.requestMicrophone { _ in }
             } else {
                 onNeedsAttention?(.microphone)
             }
-            overlay.flash("Allow microphone access to dictate", symbol: "mic.slash")
+            presenter.flash("Allow microphone access to dictate", symbol: "mic.slash", duration: 1.6)
             return
         }
         let model = settings.selectedModel
-        guard ModelCatalog.isInstalled(model) else {
+        guard engineHost.isInstalled(model) else {
             machine.reset()
-            overlay.flash("Download a speech model first", symbol: "arrow.down.circle")
+            presenter.flash("Download a speech model first", symbol: "arrow.down.circle", duration: 1.6)
             onNeedsAttention?(.model)
             return
         }
@@ -174,8 +213,8 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         // Runs on the engine queue, so it overlaps with speaking and never delays the microphone.
         engineHost.prewarmIfIdle()
 
-        let front = NSWorkspace.shared.frontmostApplication
-        recordingContext = PolishContext(appName: front?.localizedName, bundleID: front?.bundleIdentifier)
+        let front = services.focus.frontmostApp()
+        recordingContext = PolishContext(appName: front?.name, bundleID: front?.bundleID)
 
         do {
             let micStart = Date()
@@ -184,7 +223,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         } catch {
             machine.reset()
             Log.error("Microphone failed to start: \(error.localizedDescription)")
-            overlay.flash("Microphone unavailable", symbol: "mic.slash")
+            presenter.flash("Microphone unavailable", symbol: "mic.slash", duration: 1.6)
             return
         }
         recordingStartedAt = Date()
@@ -198,24 +237,20 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         }
 
         feedbackWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
+        feedbackWork = scheduler.after(handsFree ? 0 : holdFeedbackDelay) { [weak self] in
             guard let self, self.recorder.isRecording else { return }
             self.feedbackShown = true
-            self.overlay.show(.listening(handsFree: self.handsFree))
+            self.presenter.show(.listening(handsFree: self.handsFree))
             if self.settings.playSounds { Sounds.start() }
         }
-        feedbackWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (handsFree ? 0 : holdFeedbackDelay), execute: work)
 
         maxDurationWork?.cancel()
-        let limit = DispatchWorkItem { [weak self] in
+        maxDurationWork = scheduler.after(maxRecordingSeconds) { [weak self] in
             guard let self, self.recorder.isRecording else { return }
             Log.info("Maximum recording length reached")
             self.machine.reset()
             self.stopAndTranscribe()
         }
-        maxDurationWork = limit
-        DispatchQueue.main.asyncAfter(deadline: .now() + maxRecordingSeconds, execute: limit)
     }
 
     private func cancelRecording(userInitiated: Bool) {
@@ -227,11 +262,13 @@ final class DictationController: ObservableObject, @unchecked Sendable {
             if settings.playSounds { Sounds.cancel() }
             if activeJobs == 0 {
                 phase = .idle
-                overlay.flash("Cancelled", symbol: "xmark.circle", duration: 0.9)
+                presenter.flash("Cancelled", symbol: "xmark.circle", duration: 0.9)
+                onOutcome?(.nothing("Cancelled"))
                 return
             }
         }
         refreshPhase()
+        onOutcome?(.nothing(userInitiated ? "Cancelled" : "Discarded"))
     }
 
     private func stopAndTranscribe() {
@@ -299,16 +336,18 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         activeJobs = max(0, activeJobs - 1)
         guard let text, !text.isEmpty else {
             refreshPhase(note: note)
+            onOutcome?(.nothing(note))
             return
         }
         var output = text
-        if settings.smartSpacing, let around = FocusContext.surroundingsOfCursor() {
+        if settings.smartSpacing, let around = services.focus.surroundingsOfCursor() {
             output = TextPostProcessor.adjustForInsertion(output, before: around.before, after: around.after)
         }
-        TextInserter.insert(output, restoreClipboard: settings.restoreClipboard)
+        clipboard.insert(output, restoreClipboard: settings.restoreClipboard)
         lastTranscript = text
         if settings.keepHistory, let record { history.add(record) }
         refreshPhase()
+        onOutcome?(.pasted(output))
     }
 
     /// Derives the published phase and the overlay from what is actually happening.
@@ -317,17 +356,17 @@ final class DictationController: ObservableObject, @unchecked Sendable {
             phase = .listening(handsFree: handsFree)
             if feedbackShown || handsFree {
                 feedbackShown = true
-                overlay.show(.listening(handsFree: handsFree))
+                presenter.show(.listening(handsFree: handsFree))
             }
         } else if activeJobs > 0 {
             phase = .processing
-            overlay.show(.processing)
+            presenter.show(.processing)
         } else {
             phase = .idle
             if let note {
-                overlay.flash(note, symbol: "waveform.slash", duration: 1.2)
+                presenter.flash(note, symbol: "waveform.slash", duration: 1.2)
             } else {
-                overlay.hide()
+                presenter.hide()
             }
         }
     }

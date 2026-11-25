@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreAudio
+import SpeakApp
 import SpeakCore
 
 enum RecorderError: LocalizedError {
@@ -16,7 +17,7 @@ enum RecorderError: LocalizedError {
 
 /// Captures microphone audio and converts it on the fly to 16 kHz mono float samples.
 /// A fresh AVAudioEngine is used per recording so device changes (AirPods, USB mics) just work.
-final class AudioRecorder {
+final class AudioRecorder: AudioSource {
     /// Called on the main thread with a 0…1 level for the waveform.
     var onLevel: ((Float) -> Void)?
 
@@ -82,6 +83,8 @@ final class AudioRecorder {
         isRecording = true
     }
 
+    func inputDevices() -> [AudioInputDevice] { AudioDevices.inputDevices() }
+
     /// Stops capture and returns everything recorded since `start`.
     @discardableResult
     func stop() -> [Float] {
@@ -121,11 +124,6 @@ final class AudioRecorder {
         let level = AudioProcessing.meterLevel(rms: AudioProcessing.rms(chunk))
         DispatchQueue.main.async { [weak self] in self?.onLevel?(level) }
     }
-}
-
-struct AudioInputDevice: Identifiable, Hashable {
-    let id: String // CoreAudio device UID (stable across reboots)
-    let name: String
 }
 
 enum AudioDevices {

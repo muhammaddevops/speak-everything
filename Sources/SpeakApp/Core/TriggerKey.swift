@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// The key that is held (or tapped) to dictate. Only modifier keys are offered: they can be
 /// held without typing anything, which is what makes push-to-talk work in every app.
-enum TriggerKey: String, CaseIterable, Codable, Identifiable {
+public enum TriggerKey: String, CaseIterable, Codable, Identifiable {
     case fn
     case rightOption
     case rightCommand
@@ -11,9 +11,9 @@ enum TriggerKey: String, CaseIterable, Codable, Identifiable {
     case leftOption
     case leftControl
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .fn: return "fn / 🌐 Globe"
         case .rightOption: return "Right ⌥ Option"
@@ -25,7 +25,7 @@ enum TriggerKey: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    var shortLabel: String {
+    public var shortLabel: String {
         switch self {
         case .fn: return "fn"
         case .rightOption: return "right ⌥"
@@ -38,7 +38,7 @@ enum TriggerKey: String, CaseIterable, Codable, Identifiable {
     }
 
     /// Virtual key code reported in `flagsChanged` events.
-    var keyCode: Int64 {
+    public var keyCode: Int64 {
         switch self {
         case .fn: return 63
         case .rightOption: return 61
@@ -63,7 +63,7 @@ enum TriggerKey: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    func isDown(flags: CGEventFlags) -> Bool {
+    public func isDown(flags: CGEventFlags) -> Bool {
         flags.rawValue & deviceMask != 0
     }
 }
