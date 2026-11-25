@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Builds whisper.cpp (MIT) from source as one static library and packages it as
+# Vendor/whisper.xcframework. whisper.cpp provides both the Whisper and the Parakeet engines.
+#
+# It is linked statically on purpose. A separate framework file inside the app could be swapped
+# for other code, which would then run with the app's Accessibility and Microphone permissions,
+# and an ad-hoc signed framework can't pass the hardened runtime's library validation.
+#
+# Needs cmake (brew install cmake) and Xcode.
+set -euo pipefail
+
+VERSION="b5454"
+SHA256="9aa617f410d9c7f0dae952eb2b77eafdcfb310c2d622cca1f83633fd89a213bc"
+URL="https://github.com/ggml-org/whisper.cpp/archive/refs/tags/${VERSION}.tar.gz"
+ARCH="$(uname -m)"
+DEPLOYMENT_TARGET="14.0"
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VENDOR="$ROOT/Vendor"
+STAMP="$VENDOR/.whisper-version"
+WANT="${VERSION}-static-${ARCH}"
+
+if [[ -d "$VENDOR/whisper.xcframework" && -f "$STAMP" && "$(cat "$STAMP")" == "$WANT" ]]; then
+  exit 0
+fi
+
+if ! command -v cmake >/dev/null; then
+  echo "cmake is needed to build whisper.cpp. Install it with: brew install cmake" >&2
+  exit 1
+fi
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+echo "Downloading whisper.cpp ${VERSION} source…"
+curl -fsSL --retry 3 -o "$TMP/src.tar.gz" "$URL"
+echo "${SHA256}  $TMP/src.tar.gz" | shasum -a 256 -c - >/dev/null
+tar -xzf "$TMP/src.tar.gz" -C "$TMP"
+SRC="$TMP/whisper.cpp-${VERSION}"
+
+# Same options as upstream's build-xcframework.sh, minus the step that turns the static
+# libraries into a shared framework.
+echo "Building whisper.cpp ${VERSION} (${ARCH}, static)…"
+if ! cmake -S "$SRC" -B "$TMP/build" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET" \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DWHISPER_BUILD_EXAMPLES=OFF \
+    -DWHISPER_BUILD_TESTS=OFF \
+    -DWHISPER_BUILD_SERVER=OFF \
+    -DGGML_METAL=ON \
+    -DGGML_METAL_EMBED_LIBRARY=ON \
+    -DGGML_METAL_USE_BF16=ON \
+    -DGGML_BLAS_DEFAULT=ON \
+    -DGGML_NATIVE=OFF \
+    -DGGML_OPENMP=OFF >"$TMP/configure.log" 2>&1; then
+  tail -40 "$TMP/configure.log" >&2
+  exit 1
+fi
+if ! cmake --build "$TMP/build" --config Release -j "$(sysctl -n hw.ncpu)" >"$TMP/build.log" 2>&1; then
+  tail -40 "$TMP/build.log" >&2
+  exit 1
+fi
+
+libtool -static -no_warning_for_no_symbols -o "$TMP/libwhisper.a" \
+  "$TMP/build/src/libwhisper.a" \
+  "$TMP/build/src/libparakeet.a" \
+  "$TMP/build/ggml/src/libggml.a" \
+  "$TMP/build/ggml/src/libggml-base.a" \
+  "$TMP/build/ggml/src/libggml-cpu.a" \
+  "$TMP/build/ggml/src/ggml-metal/libggml-metal.a" \
+  "$TMP/build/ggml/src/ggml-blas/libggml-blas.a"
+
+HEADERS="$TMP/headers"
+mkdir -p "$HEADERS"
+cp "$SRC/include/whisper.h" "$SRC/include/parakeet.h" "$HEADERS/"
+for h in ggml.h ggml-alloc.h ggml-backend.h ggml-metal.h ggml-cpu.h ggml-blas.h gguf.h; do
+  cp "$SRC/ggml/include/$h" "$HEADERS/"
+done
+cat > "$HEADERS/module.modulemap" <<'EOF'
+module whisper {
+    header "whisper.h"
+    header "parakeet.h"
+    header "ggml.h"
+    header "ggml-alloc.h"
+    header "ggml-backend.h"
+    header "ggml-metal.h"
+    header "ggml-cpu.h"
+    header "ggml-blas.h"
+    header "gguf.h"
+
+    link "c++"
+    link framework "Accelerate"
+    link framework "Metal"
+    link framework "Foundation"
+
+    export *
+}
+EOF
+
+rm -rf "$VENDOR/whisper.xcframework"
+mkdir -p "$VENDOR"
+xcodebuild -create-xcframework -library "$TMP/libwhisper.a" -headers "$HEADERS" \
+  -output "$VENDOR/whisper.xcframework" >/dev/null
+echo "$WANT" > "$STAMP"
+echo "whisper.xcframework (static) ready in Vendor/"

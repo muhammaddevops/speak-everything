@@ -21,11 +21,11 @@ run: app
 	open "$(APP)"
 
 test:
-	./scripts/fetch-whisper.sh
+	./scripts/build-whisper.sh
 	swift test
 
 cli:
-	./scripts/fetch-whisper.sh
+	./scripts/build-whisper.sh
 	swift build -c release --product speak-cli
 	@echo "Run: $$(swift build -c release --show-bin-path)/speak-cli"
 

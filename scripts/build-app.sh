@@ -4,6 +4,10 @@
 #   scripts/build-app.sh                 # release build, ad-hoc signed
 #   SIGN_IDENTITY="Developer ID Application: …" scripts/build-app.sh
 #
+# The app is signed with the hardened runtime, which stops other programs injecting code into
+# it (DYLD_INSERT_LIBRARIES, swapped libraries) and borrowing its Accessibility and Microphone
+# permissions. whisper.cpp is linked in statically for the same reason.
+#
 # Ad-hoc signing never touches your keychain. macOS ties the Accessibility permission to the
 # exact binary, though, so after rebuilding you need to switch SpeakEverything on again in
 # System Settings › Privacy & Security › Accessibility (the app replaces its old entry and asks
@@ -18,40 +22,44 @@ cd "$ROOT"
 CONFIG="${CONFIG:-release}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 ARCH="$(uname -m)"
-APP="$ROOT/build/SpeakEverything.app"
+APP="${APP_PATH:-$ROOT/build/SpeakEverything.app}"
+ENTITLEMENTS="$ROOT/Resources/SpeakEverything.entitlements"
 
-"$ROOT/scripts/fetch-whisper.sh"
+# CI never signs with a real identity: that would need a keychain.
+if [[ -n "${CI:-}" && "$SIGN_IDENTITY" != "-" ]]; then
+  echo "Refusing to sign with an identity in CI; use ad-hoc signing (SIGN_IDENTITY=-)." >&2
+  exit 1
+fi
+
+"$ROOT/scripts/build-whisper.sh"
 
 echo "Compiling ($CONFIG, $ARCH)…"
 swift build -c "$CONFIG" --product SpeakEverything
 BIN="$(swift build -c "$CONFIG" --show-bin-path)"
 
-echo "Assembling build/SpeakEverything.app…"
-if [[ -d "$ROOT/build/SpeakEverything.app" ]]; then
-  rm -r "$ROOT/build/SpeakEverything.app"
+echo "Assembling $(basename "$APP")…"
+if [[ -d "$APP" ]]; then
+  rm -r "$APP"
 fi
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
-cp "$BIN/SpeakEverything" "$APP/Contents/MacOS/SpeakEverything"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+EXE="$APP/Contents/MacOS/SpeakEverything"
+cp "$BIN/SpeakEverything" "$EXE"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
-ditto "$ROOT/Vendor/whisper.xcframework/macos-arm64_x86_64/whisper.framework" \
-      "$APP/Contents/Frameworks/whisper.framework"
 
-# Keep only the architecture we built for (halves the framework size).
-FW_BIN="$APP/Contents/Frameworks/whisper.framework/Versions/A/whisper"
-if [[ "$(lipo -archs "$FW_BIN")" != "$ARCH" ]]; then
-  lipo -thin "$ARCH" "$FW_BIN" -output "$FW_BIN.thin"
-  mv "$FW_BIN.thin" "$FW_BIN"
-fi
+# Library search paths that point outside the app (for example into the Xcode toolchain the app
+# was built with) are places someone could plant a library. Keep only the OS Swift runtime and
+# paths inside the bundle.
+while read -r rpath; do
+  case "$rpath" in
+    /usr/lib/swift|@executable_path/*|@loader_path|@loader_path/*) ;;
+    *) install_name_tool -delete_rpath "$rpath" "$EXE" ;;
+  esac
+done < <(otool -l "$EXE" | awk '/LC_RPATH/ { getline; getline; print $2 }')
 
-# Let the executable find the embedded framework.
-if ! otool -l "$APP/Contents/MacOS/SpeakEverything" | grep -q "@executable_path/../Frameworks"; then
-  install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/SpeakEverything"
-fi
-
-echo "Signing (identity: $SIGN_IDENTITY)…"
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP/Contents/Frameworks/whisper.framework"
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
+echo "Signing (identity: $SIGN_IDENTITY, hardened runtime)…"
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none --options runtime \
+  --entitlements "$ENTITLEMENTS" "$APP"
 codesign --verify --deep --strict "$APP"
 
-echo "Built build/SpeakEverything.app ($(du -sh "$APP" | cut -f1))"
+echo "Built $(basename "$APP") ($(du -sh "$APP" | cut -f1))"
