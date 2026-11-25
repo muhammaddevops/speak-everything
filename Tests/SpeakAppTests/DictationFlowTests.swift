@@ -193,6 +193,27 @@ final class DictationFlowTests: XCTestCase {
         XCTAssertEqual(h.waitForOutcome(), .pasted("Hello there."))
     }
 
+    /// Problem 10: every key press on the Mac waits for the tap callback, so it must answer fast
+    /// even while the main thread is stuck (here: a slow app's Accessibility read).
+    func testKeyEventsAreAnsweredWhileTheMainThreadIsBusy() {
+        let h = DictationHarness()
+        h.parts.focus.delay = 1.0
+        let done = DispatchSemaphore(value: 0)
+        var slowest: TimeInterval = 0
+        DispatchQueue.global(qos: .userInteractive).async {
+            Thread.sleep(forTimeInterval: 0.1) // let the main thread block first
+            for _ in 0..<200 {
+                let start = Date()
+                h.parts.hotkeys.send(.otherKey)
+                slowest = max(slowest, Date().timeIntervalSince(start))
+            }
+            done.signal()
+        }
+        _ = h.parts.focus.surroundingsOfCursor() // blocks the main thread for 1 s
+        XCTAssertEqual(done.wait(timeout: .now() + 5), .success)
+        XCTAssertLessThan(slowest, 0.005, "a key press waited \(Int(slowest * 1000)) ms")
+    }
+
     func testAskingForAccessibilityHappensOnlyOnceAndRetriesQuietly() {
         let h = DictationHarness { _ in }
         _ = h // started with the tap available

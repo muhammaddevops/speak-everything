@@ -5,25 +5,40 @@ import SpeakCore
 
 /// Watches the keyboard system-wide with a Quartz event tap (needs Accessibility permission).
 /// Events are never modified; only Esc is swallowed while a dictation is in progress.
+///
+/// The tap runs on its own thread. Every key press on the Mac waits for this callback, so it
+/// must never queue behind the app's main thread, which can be busy (reading a big text field,
+/// snapshotting the clipboard, quitting).
 final class HotkeyMonitor: HotkeySource {
     /// Stamped on the ⌘V events we synthesise so we don't react to our own paste.
     static let syntheticEventMarker: Int64 = 0x5350_4B45 // "SPKE"
 
+    private let lock = NSLock()
+    private var _trigger: TriggerKey
+    private var _handler: ((HotkeyInput) -> Bool)?
+    private var triggerIsDown = false // only touched on the tap thread, or under `lock`
+
     var trigger: TriggerKey {
-        didSet { triggerIsDown = false }
+        get { lock.lock(); defer { lock.unlock() }; return _trigger }
+        set { lock.lock(); _trigger = newValue; triggerIsDown = false; lock.unlock() }
     }
-    /// Called on the main thread for every relevant key event. Return `true` to swallow the event.
-    var handler: ((HotkeyInput) -> Bool)?
+
+    var handler: ((HotkeyInput) -> Bool)? {
+        get { lock.lock(); defer { lock.unlock() }; return _handler }
+        set { lock.lock(); _handler = newValue; lock.unlock() }
+    }
+
     var onInterrupted: ((_ triggerStillDown: Bool) -> Void)?
 
+    // Main thread only.
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var triggerIsDown = false
+    private var tapRunLoop: CFRunLoop?
 
     var isRunning: Bool { tap != nil }
 
     init(trigger: TriggerKey) {
-        self.trigger = trigger
+        _trigger = trigger
     }
 
     @discardableResult
@@ -40,31 +55,55 @@ final class HotkeyMonitor: HotkeySource {
         ) else {
             return false
         }
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)!
+        let ready = DispatchSemaphore(value: 0)
+        var runLoop: CFRunLoop?
+        let thread = Thread {
+            runLoop = CFRunLoopGetCurrent()
+            CFRunLoopAddSource(runLoop, source, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+            ready.signal()
+            CFRunLoopRun()
+        }
+        thread.name = "SpeakEverything keyboard tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
         self.tap = tap
         self.runLoopSource = source
-        Log.info("Keyboard event tap started (trigger: \(trigger.rawValue))")
+        self.tapRunLoop = runLoop
+        Log.info("Keyboard event tap started on its own thread (trigger: \(trigger.rawValue))")
         return true
     }
 
     func stop() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
+        if let tapRunLoop {
+            if let runLoopSource { CFRunLoopRemoveSource(tapRunLoop, runLoopSource, .commonModes) }
+            CFRunLoopStop(tapRunLoop)
+        }
         tap = nil
         runLoopSource = nil
-        triggerIsDown = false
+        tapRunLoop = nil
+        lock.lock(); triggerIsDown = false; lock.unlock()
     }
 
+    /// Runs on the tap thread.
     fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        lock.lock()
+        let trigger = _trigger
+        let handler = _handler
+        lock.unlock()
+
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            DispatchQueue.main.async { [weak self] in
+                if let tap = self?.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            }
             // A key-up may have been missed while the tap was off: report whether the key is
             // still held, read from the current keyboard state.
             let stillDown = trigger.isDown(flags: CGEventSource.flagsState(.combinedSessionState))
-            triggerIsDown = stillDown
+            lock.lock(); triggerIsDown = stillDown; lock.unlock()
             DispatchQueue.main.async { [weak self] in self?.onInterrupted?(stillDown) }
             return Unmanaged.passUnretained(event)
 
@@ -73,10 +112,11 @@ final class HotkeyMonitor: HotkeySource {
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
             if keyCode == trigger.keyCode {
                 let down = trigger.isDown(flags: event.flags)
-                if down != triggerIsDown {
-                    triggerIsDown = down
-                    _ = handler?(down ? .triggerDown : .triggerUp)
-                }
+                lock.lock()
+                let changed = down != triggerIsDown
+                if changed { triggerIsDown = down }
+                lock.unlock()
+                if changed { _ = handler?(down ? .triggerDown : .triggerUp) }
             }
 
         case .keyDown:

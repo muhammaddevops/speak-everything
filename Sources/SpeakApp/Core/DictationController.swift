@@ -53,7 +53,9 @@ final class DictationController: ObservableObject, @unchecked Sendable {
     private var permissions: PermissionsProvider { services.permissions }
     private var scheduler: Scheduler { services.scheduler }
     private let clipboard: ClipboardWriter
+    /// Key events arrive on the keyboard tap's own thread, so the state machine is locked.
     private var machine: HotkeyStateMachine
+    private let machineLock = NSLock()
     let polisher: LLMPolisher
     private var cancellables = Set<AnyCancellable>()
 
@@ -99,13 +101,12 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         settings.$trigger.dropFirst().sink { [weak self] trigger in
             guard let self else { return }
             self.monitor.trigger = trigger
-            self.machine.reset()
+            self.withMachine { $0.reset() }
             if self.recorder.isRecording { self.cancelRecording(userInitiated: false) }
         }.store(in: &cancellables)
         settings.$activationMode.dropFirst().sink { [weak self] mode in
             guard let self else { return }
-            self.machine.mode = mode
-            self.machine.reset()
+            self.withMachine { $0.mode = mode; $0.reset() }
             if self.recorder.isRecording { self.cancelRecording(userInitiated: false) }
         }.store(in: &cancellables)
     }
@@ -154,12 +155,21 @@ final class DictationController: ObservableObject, @unchecked Sendable {
     }
 
     private func handleHotkey(_ input: HotkeyInput) -> Bool {
-        let (action, swallow) = machine.handle(input, at: scheduler.now)
+        // Runs on the keyboard tap's thread: decide quickly, never wait for the main thread.
+        let now = scheduler.now
+        let (action, swallow) = withMachine { $0.handle(input, at: now) }
         if action != .none {
             // Leave the event-tap callback immediately; the work happens on the next run-loop turn.
             DispatchQueue.main.async { [weak self] in self?.perform(action) }
         }
         return swallow
+    }
+
+    @discardableResult
+    private func withMachine<T>(_ body: (inout HotkeyStateMachine) -> T) -> T {
+        machineLock.lock()
+        defer { machineLock.unlock() }
+        return body(&machine)
     }
 
     private func perform(_ action: HotkeyAction) {
@@ -176,10 +186,10 @@ final class DictationController: ObservableObject, @unchecked Sendable {
 
     func toggleDictation() {
         if recorder.isRecording {
-            machine.reset()
+            withMachine { $0.reset() }
             stopAndTranscribe()
         } else {
-            machine.beginHandsFree()
+            withMachine { $0.beginHandsFree() }
             startRecording(handsFree: true)
         }
     }
@@ -208,7 +218,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
             return
         }
         guard permissions.microphoneGranted else {
-            machine.reset()
+            withMachine { $0.reset() }
             if permissions.microphoneStatus == .notDetermined {
                 permissions.requestMicrophone { _ in }
             } else {
@@ -219,7 +229,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         }
         let model = settings.selectedModel
         guard engineHost.isInstalled(model) else {
-            machine.reset()
+            withMachine { $0.reset() }
             presenter.flash("Download a speech model first", symbol: "arrow.down.circle", duration: 1.6)
             onNeedsAttention?(.model)
             return
@@ -237,7 +247,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
             try recorder.start(deviceUID: settings.inputDeviceUID)
             Log.info("Microphone started in \(Int(Date().timeIntervalSince(micStart) * 1000)) ms")
         } catch {
-            machine.reset()
+            withMachine { $0.reset() }
             Log.error("Microphone failed to start: \(error.localizedDescription)")
             presenter.flash("Microphone unavailable", symbol: "mic.slash", duration: 1.6)
             return
@@ -264,7 +274,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         maxDurationWork = scheduler.after(maxRecordingSeconds) { [weak self] in
             guard let self, self.recorder.isRecording else { return }
             Log.info("Maximum recording length reached")
-            self.machine.reset()
+            self.withMachine { $0.reset() }
             self.stopAndTranscribe(reachedLimit: true)
         }
     }
