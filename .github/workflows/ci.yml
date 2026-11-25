@@ -1,0 +1,90 @@
+# Runs the automated test layers that don't need a speech model (see docs/TESTING.md).
+# macOS minutes are billed at 10x on private repositories, so the macOS jobs only run when code
+# changes, and the slower sanitizer runs are weekly or on demand.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "Tests/Fixtures/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "Tests/Fixtures/**"]
+  schedule:
+    - cron: "17 4 * * 1" # Mondays: also runs the sanitizers
+  workflow_dispatch:
+    inputs:
+      sanitizers:
+        description: Also run Thread and Address Sanitizer
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Pure logic, secrets and scripts (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: SpeakText tests
+        run: swift test
+      - name: Secret scan (gitleaks, full history)
+        run: |
+          curl -fsSL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks git --no-banner --redact .
+      - name: Shell scripts (shellcheck)
+        run: shellcheck --severity=error scripts/*.sh
+
+  macos:
+    name: Build, tests, no-prompt check and app audit (macOS)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache whisper.cpp build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Vendor
+          key: whisper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-whisper.sh') }}
+      - name: Build whisper.cpp (static, checksum-verified source)
+        run: ./scripts/build-whisper.sh
+      - name: Unit, property and component tests
+        run: swift test
+      - name: No test binary can show a permission prompt
+        run: ./scripts/check-no-prompt-symbols.sh
+      - name: Build and audit the app (ad-hoc signed, hardened runtime)
+        run: |
+          APP_PATH=build/audit/SpeakEverything.app ./scripts/build-app.sh
+          ./scripts/audit-app.sh build/audit/SpeakEverything.app
+
+  sanitizers:
+    name: Thread and Address Sanitizer (macOS)
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sanitizers)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Vendor
+          key: whisper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-whisper.sh') }}
+      - run: ./scripts/build-whisper.sh
+      - name: Thread Sanitizer
+        run: swift test --sanitize=thread
+      - name: Address Sanitizer
+        run: swift test --sanitize=address

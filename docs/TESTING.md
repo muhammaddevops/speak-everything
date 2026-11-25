@@ -61,9 +61,11 @@ Most of the errors come from one clip, where "three thirty" is written as "3.30"
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request:
+`.github/workflows/ci.yml` runs on pushes and pull requests that change code:
 - **Linux** (cheap): the pure `SpeakText` tests, gitleaks over the whole history, and shellcheck.
-- **macOS** (billed at 10× on private repos): build, layers 1–2, the same tests under Thread Sanitizer and Address Sanitizer, the no-prompt check and the app audit. It runs only when code changes. No speech models are downloaded in CI.
+- **macOS** (billed at 10× on private repos): build, layers 1–2, the no-prompt check and the app audit.
+- **Sanitizers:** a separate macOS job runs the tests under Thread Sanitizer and Address Sanitizer every Monday, or on demand (Actions › CI › Run workflow).
+- **Not in CI:** no speech models are downloaded, so layers 3 and 4 run only on your Mac.
 
 The sanitizers run only in CI. On macOS 27 with Xcode 26.3, the OS refuses to load the sanitizer runtimes ("Sanitizer load violates platform policy").
 
