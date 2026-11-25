@@ -170,9 +170,15 @@ public enum TextPostProcessor {
 
     static func tidy(_ text: String) -> String {
         var t = text
-        t = t.replacingOccurrences(of: "[ \\t]+([,.;:!?…])", with: "$1", options: .regularExpression)
-        t = t.replacingOccurrences(of: ",[ \\t]*([.!?])", with: "$1", options: .regularExpression)
-        t = t.replacingOccurrences(of: ",{2,}", with: ",", options: .regularExpression)
+        // Repeat until nothing changes, so stray runs like ", , !" fully collapse in one pass
+        // and cleaning the result again gives the same text.
+        for _ in 0..<4 {
+            let before = t
+            t = t.replacingOccurrences(of: "[ \\t]+([,.;:!?…])", with: "$1", options: .regularExpression)
+            t = t.replacingOccurrences(of: ",[ \\t]*([.!?])", with: "$1", options: .regularExpression)
+            t = t.replacingOccurrences(of: ",{2,}", with: ",", options: .regularExpression)
+            if t == before { break }
+        }
         t = t.replacingOccurrences(of: "[ \\t]{2,}", with: " ", options: .regularExpression)
         t = t.replacingOccurrences(of: "[ \\t]*\\n[ \\t]*", with: "\n", options: .regularExpression)
         t = t.replacingOccurrences(of: "^[\\s,;:]+", with: "", options: .regularExpression)
