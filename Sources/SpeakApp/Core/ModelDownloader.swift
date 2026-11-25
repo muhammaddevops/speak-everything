@@ -14,6 +14,7 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
     let modelsDirectory: URL
     private let configuration: URLSessionConfiguration
     private var tasks: [Int: ModelInfo] = [:]
+    private var verifying: Set<String> = []
     private lazy var session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
 
     init(modelsDirectory: URL = ModelCatalog.modelsDirectory, configuration: URLSessionConfiguration = .default) {
@@ -65,29 +66,54 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
             errors[model.id] = "Download failed (HTTP \(http.statusCode))."
             return
         }
+        // URLSession deletes `location` when this returns, so stage the file next to its final
+        // place now and check it in the background.
+        let destination = localURL(for: model)
+        let staged = destination.appendingPathExtension("part")
         do {
-            let destination = localURL(for: model)
             try FileManager.default.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: location, to: destination)
-            guard isInstalled(model) else {
-                try? FileManager.default.removeItem(at: destination)
-                errors[model.id] = "The downloaded file is incomplete. Please try again."
-                return
-            }
-            Log.info("Installed \(model.id)")
+            try? FileManager.default.removeItem(at: staged)
+            try FileManager.default.moveItem(at: location, to: staged)
         } catch {
             errors[model.id] = error.localizedDescription
+            return
+        }
+        verifying.insert(model.id)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let ok = ModelVerifier.matches(model, at: staged)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.verifying.remove(model.id)
+                if ok {
+                    try? FileManager.default.removeItem(at: destination)
+                    do {
+                        try FileManager.default.moveItem(at: staged, to: destination)
+                        Log.info("Installed \(model.id) (checksum verified)")
+                    } catch {
+                        self.errors[model.id] = error.localizedDescription
+                    }
+                } else {
+                    try? FileManager.default.removeItem(at: staged)
+                    self.errors[model.id] = "The downloaded file doesn't match its published checksum, so it was deleted. Please try again."
+                    Log.error("Download of \(model.id) failed its checksum check")
+                }
+                self.finish(model)
+            }
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let model = tasks.removeValue(forKey: task.taskIdentifier) else { return }
-        progress[model.id] = nil
         if let error = error as NSError?, error.code != NSURLErrorCancelled {
             errors[model.id] = error.localizedDescription
             Log.error("Download of \(model.id) failed: \(error.localizedDescription)")
         }
+        // A successful download finishes once its checksum has been checked.
+        if !verifying.contains(model.id) { finish(model) }
+    }
+
+    private func finish(_ model: ModelInfo) {
+        progress[model.id] = nil
         revision += 1
         if isInstalled(model) { onInstalled?(model) }
     }

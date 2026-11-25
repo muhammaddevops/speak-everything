@@ -47,6 +47,24 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
         self.warmUp = warmUp
     }
 
+    /// Files already checked in this run, by path, size, modification date and inode, so
+    /// switching back to a model doesn't hash it again. Only touched on `queue`.
+    private var verifiedFiles: [String: String] = [:]
+
+    private func verify(_ model: ModelInfo, at url: URL) -> Bool {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return false }
+        let size = (attrs[.size] as? NSNumber)?.int64Value ?? -1
+        let modified = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1
+        let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
+        let fingerprint = "\(model.sha256)|\(size)|\(modified)|\(inode)"
+        if verifiedFiles[url.path] == fingerprint { return true }
+        let started = Date()
+        guard ModelVerifier.matches(model, at: url) else { return false }
+        verifiedFiles[url.path] = fingerprint
+        Log.info("Verified \(model.id) checksum in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+        return true
+    }
+
     func isInstalled(_ model: ModelInfo) -> Bool {
         ModelCatalog.isInstalled(model, in: modelsDirectory)
     }
@@ -73,9 +91,19 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
             if self.engineModelID != model.id || self.engine == nil {
                 self.engine = nil // release the old model first to keep peak memory down
                 self.engineModelID = nil
+                let fileURL = ModelCatalog.localURL(for: model, in: self.modelsDirectory)
+                guard self.verify(model, at: fileURL) else {
+                    Log.error("\(model.id) doesn't match its published checksum; not loading it")
+                    DispatchQueue.main.async {
+                        if self.requestedModelID == model.id {
+                            self.state = .failed("\(model.displayName) doesn't match its published checksum. Delete it in Settings › Models and download it again.")
+                        }
+                    }
+                    return
+                }
                 do {
                     let started = Date()
-                    let engine = try self.loader(model, ModelCatalog.localURL(for: model, in: self.modelsDirectory))
+                    let engine = try self.loader(model, fileURL)
                     self.warmUp(engine)
                     self.engine = engine
                     self.engineModelID = model.id
