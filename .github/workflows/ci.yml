@@ -1,20 +1,21 @@
 # Runs the automated test layers that don't need a speech model (see docs/TESTING.md).
-# macOS minutes are billed at 10x on private repositories, so the macOS jobs only run when code
-# changes, and the slower sanitizer runs are weekly or on demand.
+# The Linux job (a minute or two) runs on every push. GitHub counts macOS minutes 10x against a
+# private repository's free minutes, and `make test-all` covers the same ground locally, so the
+# macOS jobs run only when asked: Actions > CI > Run workflow, or `gh workflow run ci.yml`.
 name: CI
 
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**", "Tests/Fixtures/**"]
   pull_request:
-    paths-ignore: ["**.md", "docs/**", "Tests/Fixtures/**"]
-  schedule:
-    - cron: "17 4 * * 1" # Mondays: also runs the sanitizers
   workflow_dispatch:
     inputs:
+      macos:
+        description: Build, test and audit the app on macOS
+        type: boolean
+        default: true
       sanitizers:
-        description: Also run Thread and Address Sanitizer
+        description: Run the tests under Thread and Address Sanitizer (macOS)
         type: boolean
         default: true
 
@@ -48,6 +49,7 @@ jobs:
 
   macos:
     name: Build, tests, no-prompt check and app audit (macOS)
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -72,7 +74,7 @@ jobs:
 
   sanitizers:
     name: Thread and Address Sanitizer (macOS)
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sanitizers)
+    if: github.event_name == 'workflow_dispatch' && inputs.sanitizers
     runs-on: macos-15
     timeout-minutes: 30
     steps:

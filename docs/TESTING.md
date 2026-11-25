@@ -75,10 +75,9 @@ Fed silence, hum or breathing, Whisper Large writes "you", or a subtitle credit 
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes and pull requests that change code:
-- **Linux** (cheap): the pure `SpeakText` tests, gitleaks over the whole history, and shellcheck.
-- **macOS** (billed at 10× on private repos): build, layers 1–2, the no-prompt check and the app audit.
-- **Sanitizers:** a separate macOS job runs the tests under Thread Sanitizer and Address Sanitizer every Monday, or on demand (Actions › CI › Run workflow).
+`.github/workflows/ci.yml`:
+- **Linux, on every push and pull request** (a minute or two): the pure `SpeakText` tests, gitleaks over the whole history, and shellcheck.
+- **macOS, only when you ask** (Actions › CI › Run workflow, or `gh workflow run ci.yml`): build, layers 1–2, the no-prompt check and the app audit, and the tests under Thread Sanitizer and Address Sanitizer. GitHub counts macOS minutes 10× against a private repository's free minutes. `make test-all` on your Mac covers the same ground, except the sanitizers.
 - **Not in CI:** no speech models are downloaded, so layers 3 and 4 run only on your Mac.
 
 The sanitizers run only in CI. On macOS 27 with Xcode 26.3, the OS refuses to load the sanitizer runtimes ("Sanitizer load violates platform policy").
