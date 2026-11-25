@@ -23,10 +23,27 @@ public enum AudioProcessing {
         public var hasSpeech: Bool
         /// Range of samples that contain speech, padded on both sides.
         public var speechRange: Range<Int>
+        /// The room's background level (10th percentile of 30 ms frames) and the loud end of the
+        /// recording (90th percentile), as RMS.
+        public var background: Float = 0
+        public var voice: Float = 0
+
+        /// The same in dBFS. Numbers only, for the log.
+        public var backgroundDB: Float { AudioProcessing.decibels(background) }
+        public var voiceDB: Float { AudioProcessing.decibels(voice) }
     }
 
-    /// Simple energy-based voice activity detection with an adaptive noise floor.
-    /// Used to skip silent recordings (which make Whisper hallucinate) and to trim silence.
+    /// Below this a frame never counts as speech, whatever the background (about -60 dBFS).
+    static let absoluteFloor: Float = 0.001
+
+    /// Energy-based voice activity detection, judged against the recording's own background noise.
+    /// Used to skip recordings with no speech (which make Whisper invent text) and to trim the
+    /// silence around it.
+    ///
+    /// A laptop's built-in microphone hears a voice at arm's length at around -45 to -55 dBFS, so
+    /// a fixed minimum level must sit well below that. What separates speech from a quiet room is
+    /// its level above that room's background, and that it lasts: clicks and knocks are shorter
+    /// than a syllable.
     public static func analyzeSpeech(_ samples: [Float],
                                      frameMs: Int = 30,
                                      paddingMs: Int = 400,
@@ -43,35 +60,121 @@ public enum AudioProcessing {
             i += frame
         }
         let sorted = levels.sorted()
-        let noiseFloor = sorted[sorted.count / 10]
-        // About -42 dBFS absolute minimum, or 3.5x the background noise.
-        let threshold = max(0.008, noiseFloor * 3.5)
+        let voice = sorted[sorted.count * 9 / 10]
+        let background = roomLevel(levels, sorted: sorted)
+        var analysis = SpeechAnalysis(hasSpeech: false, speechRange: 0..<samples.count,
+                                      background: background, voice: voice)
+        // Speech: 11 dB above the room, or less if the voice itself is quiet (but always 6 dB).
+        // Its quieter edges: 6 dB above the room.
+        let threshold = max(absoluteFloor, min(background * 3.5, max(background * 2, voice / 4)))
+        let edgeThreshold = max(absoluteFloor, background * 2)
 
+        // Only runs of at least 90 ms count, so keyboard clicks and knocks never do.
+        let minRun = max(1, 90 / frameMs)
         var first: Int?
         var last: Int?
         var speechFrames = 0
-        for (index, level) in levels.enumerated() where level > threshold {
-            speechFrames += 1
-            if first == nil { first = index }
-            last = index
+        var runStart: Int?
+        for index in 0...levels.count {
+            if index < levels.count, levels[index] > threshold {
+                if runStart == nil { runStart = index }
+                continue
+            }
+            guard let start = runStart else { continue }
+            runStart = nil
+            guard index - start >= minRun else { continue }
+            speechFrames += index - start
+            if first == nil { first = start }
+            last = index - 1
         }
         let minFrames = max(1, minSpeechMs / frameMs)
-        guard let first, let last, speechFrames >= minFrames else {
-            return SpeechAnalysis(hasSpeech: false, speechRange: 0..<samples.count)
+        guard var first, var last, speechFrames >= minFrames else { return analysis }
+
+        // Keep soft sounds next to the speech, such as a last word trailing off, across the short
+        // gaps between words.
+        let bridge = max(1, 300 / frameMs)
+        var j = first - 1
+        while j >= 0, first - j <= bridge {
+            if levels[j] > edgeThreshold { first = j }
+            j -= 1
         }
+        j = last + 1
+        while j < levels.count, j - last <= bridge {
+            if levels[j] > edgeThreshold { last = j }
+            j += 1
+        }
+
         let pad = Int(sampleRate) * paddingMs / 1000
-        let start = max(0, first * frame - pad)
-        let end = min(samples.count, (last + 1) * frame + pad)
-        return SpeechAnalysis(hasSpeech: true, speechRange: start..<end)
+        analysis.hasSpeech = true
+        analysis.speechRange = max(0, first * frame - pad)..<min(samples.count, (last + 1) * frame + pad)
+        return analysis
     }
 
-    /// Boosts quiet recordings so the peak sits around -3 dBFS (gain capped at 8x).
-    public static func normalized(_ samples: [Float]) -> [Float] {
+    /// The room's own level: the quietest 90 ms of the recording, or the quietest 10% of frames
+    /// if that is lower. In push-to-talk you often talk for nearly the whole recording, so the
+    /// quietest 10% alone can be the echo between your words, 12 dB under your voice.
+    static func roomLevel(_ levels: [Float], sorted: [Float], window: Int = 3) -> Float {
+        var quietest = sorted[sorted.count / 10]
+        guard levels.count >= window else { return quietest }
+        var sum: Float = 0
+        for k in 0..<levels.count {
+            sum += levels[k] * levels[k]
+            if k >= window { sum -= levels[k - window] * levels[k - window] }
+            if k >= window - 1 { quietest = min(quietest, (max(0, sum) / Float(window)).squareRoot()) }
+        }
+        return quietest
+    }
+
+    static func decibels(_ level: Float) -> Float {
+        level > 0 ? max(-120, 20 * log10(level)) : -120
+    }
+
+    /// Evens out the loudness, then boosts quiet recordings so the peak sits around -3 dBFS
+    /// (that boost capped at 8x). `background` is the room's level from `analyzeSpeech`, measured
+    /// over the whole recording; stretches no louder than it are left alone.
+    public static func normalized(_ samples: [Float], background: Float? = nil) -> [Float] {
+        let levelled = levelled(samples, background: background)
         var peak: Float = 0
-        for s in samples { peak = max(peak, abs(s)) }
-        guard peak > 0.0005, peak < 0.5 else { return samples }
+        for s in levelled { peak = max(peak, abs(s)) }
+        guard peak > 0.0005, peak < 0.5 else { return levelled }
         let gain = min(8, 0.7 / peak)
-        return samples.map { $0 * gain }
+        return levelled.map { $0 * gain }
+    }
+
+    /// Raises stretches that are quieter than the loudest speech (a sentence trailing off) by up
+    /// to 12 dB, so the model doesn't take them for background. Gains change smoothly, frame to
+    /// frame, and follow the loudest sound within a quarter of a second, so the gaps between
+    /// words aren't pumped up. A long pause, no louder than the room, is left as it is: raising
+    /// room noise gives Whisper something to invent words from.
+    static func levelled(_ samples: [Float], background: Float? = nil,
+                         frame: Int = 480, reach: Int = 8, maxBoost: Float = 4) -> [Float] {
+        let count = samples.count / frame
+        guard count >= 3 else { return samples }
+        var levels = [Float](repeating: 0, count: count)
+        for f in 0..<count { levels[f] = rms(samples[(f * frame)..<((f + 1) * frame)]) }
+        let sorted = levels.sorted()
+        let loud = sorted[count * 9 / 10]
+        guard loud > absoluteFloor else { return samples }
+        let room = max(absoluteFloor, (background ?? sorted[count / 10]) * 2)
+
+        var gains = [Float](repeating: 1, count: count)
+        for f in 0..<count {
+            let envelope = levels[max(0, f - reach)...min(count - 1, f + reach)].max() ?? loud
+            guard envelope > room else { continue }
+            gains[f] = min(maxBoost, max(1, loud / envelope))
+        }
+        guard gains.contains(where: { $0 > 1.01 }) else { return samples }
+
+        var out = samples
+        for j in 0..<samples.count {
+            // Interpolate between frame centres.
+            let position = (Float(j) - Float(frame) / 2) / Float(frame)
+            let f = min(count - 1, max(0, Int(position.rounded(.down))))
+            let next = min(count - 1, f + 1)
+            let t = min(1, max(0, position - Float(f)))
+            out[j] = samples[j] * (gains[f] * (1 - t) + gains[next] * t)
+        }
+        return out
     }
 
     /// Loads any audio file AVFoundation understands and converts it to 16 kHz mono float samples.

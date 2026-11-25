@@ -56,4 +56,8 @@ write("none-hiss", [random.uniform(-0.01, 0.01) for _ in range(48000)])
 write("none-hum", [0.02 * math.sin(2 * math.pi * 50 * i / 16000) for i in range(48000)])
 PY
 printf 'none-silence.wav\tnone\t\nnone-hiss.wav\tnone\t\nnone-hum.wav\tnone\t\n' >> "$MANIFEST"
+
+# Quiet-microphone and push-to-talk versions of the clips above: soft voices, trailing off,
+# echo between words, clicks and breathing.
+python3 -I "$ROOT/scripts/derive-quiet-fixtures.py" "$OUT"
 echo "Wrote $(ls "$OUT"/*.wav | wc -l | tr -d ' ') clips ($(du -sh "$OUT" | cut -f1)) to Tests/Fixtures/speech"

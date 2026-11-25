@@ -24,3 +24,29 @@ hi-weather.wav	hi	आज मौसम बहुत अच्छा है।
 none-silence.wav	none	
 none-hiss.wav	none	
 none-hum.wav	none	
+quiet-standup.wav	en	Let's move the stand up meeting to tomorrow morning.
+quiet-report.wav	en	Please send the quarterly report to the whole team before Friday.
+quiet-ship.wav	en	I think we should ship the new version next week, but only after testing.
+quiet-remind.wav	en	Can you remind me to call my sister when I get home?
+quiet-names.wav	en	Schedule a call with Priya, Oliver and Ngozi on Thursday.
+quiet-gb-settings.wav	en	Open the settings and turn on dark mode.
+quiet-fox.wav	en	The quick brown fox jumps over the lazy dog.
+quiet-au-shopping.wav	en	Remember to buy eggs, milk, bread and coffee.
+quiet-ie-train.wav	en	What time does the train to Edinburgh leave?
+quiet-in-review.wav	en	I'll review the pull request after lunch.
+quiet-table.wav	fr	Bonjour, je voudrais réserver une table pour deux personnes ce soir.
+quiet-meeting.wav	de	Können wir das Meeting auf nächste Woche verschieben?
+fade-standup-report.wav	en	Let's move the stand up meeting to tomorrow morning. Please send the quarterly report to the whole team before Friday.
+fade-ship-remind.wav	en	I think we should ship the new version next week, but only after testing. Can you remind me to call my sister when I get home?
+fade-fox-names.wav	en	The quick brown fox jumps over the lazy dog. Schedule a call with Priya, Oliver and Ngozi on Thursday.
+fade-gb-settings-ie-train.wav	en	Open the settings and turn on dark mode. What time does the train to Edinburgh leave?
+none-room-clicks.wav	none	
+none-room-breath.wav	none	
+ptt-standup.wav	en	Let's move the stand up meeting to tomorrow morning.
+ptt-report.wav	en	Please send the quarterly report to the whole team before Friday.
+ptt-ship.wav	en	I think we should ship the new version next week, but only after testing.
+ptt-remind.wav	en	Can you remind me to call my sister when I get home?
+ptt-names.wav	en	Schedule a call with Priya, Oliver and Ngozi on Thursday.
+ptt-ie-train.wav	en	What time does the train to Edinburgh leave?
+ptt-in-review.wav	en	I'll review the pull request after lunch.
+ptt-meeting.wav	de	Können wir das Meeting auf nächste Woche verschieben?

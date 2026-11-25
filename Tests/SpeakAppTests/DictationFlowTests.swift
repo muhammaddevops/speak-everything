@@ -76,6 +76,13 @@ final class DictationHarness {
     func release() {
         clock.advance(by: 0.6) // held long enough to count as dictation
         parts.hotkeys.send(.triggerUp)
+        finishListening()
+    }
+
+    /// The microphone listens on for a moment after the key is let go.
+    func finishListening() {
+        spin(until: { self.controller.phase == .processing }, timeout: 1)
+        clock.advance(by: controller.releaseTail)
     }
 
     @discardableResult
@@ -190,7 +197,48 @@ final class DictationFlowTests: XCTestCase {
         h.press()
         h.clock.advance(by: 0.6)
         h.parts.hotkeys.interrupt(triggerStillDown: false) // macOS turned the tap off; key-up lost
+        h.finishListening()
         XCTAssertEqual(h.waitForOutcome(), .pasted("Hello there."))
+    }
+
+    // The last word.
+
+    /// People let go of the key while still saying the last word, so the microphone listens on
+    /// for a moment. The pill shows the transcription straight away.
+    func testTheMicrophoneListensBrieflyAfterTheKeyIsLetGo() {
+        let h = DictationHarness()
+        h.press()
+        h.clock.advance(by: 0.6)
+        h.parts.hotkeys.send(.triggerUp)
+        h.spin(until: { h.controller.phase == .processing }, timeout: 1)
+        XCTAssertEqual(h.controller.phase, .processing)
+        XCTAssertTrue(h.parts.audio.isRecording, "stopped listening the moment the key was let go")
+        h.clock.advance(by: 0.25)
+        XCTAssertTrue(h.parts.audio.isRecording)
+        h.clock.advance(by: 0.05)
+        XCTAssertFalse(h.parts.audio.isRecording)
+        XCTAssertEqual(h.waitForOutcome(), .pasted("Hello there."))
+    }
+
+    /// Pressing the key again straight away, for a new dictation or a tap to switch input source,
+    /// must not lose the dictation just finished.
+    func testPressingAgainRightAfterLettingGoKeepsTheDictation() {
+        let h = DictationHarness(replies: ["First.", "Second."])
+        h.press()
+        h.clock.advance(by: 0.6)
+        h.parts.hotkeys.send(.triggerUp)
+        h.spin(until: { h.controller.phase == .processing }, timeout: 1)
+        h.parts.hotkeys.send(.triggerDown) // a quick tap on fn…
+        h.clock.advance(by: 0.1)
+        h.parts.hotkeys.send(.triggerUp)   // …which is not a dictation
+        h.spin(until: { h.parts.keyPoster.pastes == ["First."] })
+        XCTAssertEqual(h.parts.keyPoster.pastes, ["First."])
+        XCTAssertEqual(h.parts.audio.starts, 2)
+        XCTAssertFalse(h.parts.audio.isRecording)
+        h.clock.advance(by: 1) // not a double-tap
+        h.spin(until: { h.outcomes.count == 2 })
+        XCTAssertEqual(h.dictate(), .pasted("Second."))
+        XCTAssertEqual(h.parts.keyPoster.pastes, ["First.", "Second."])
     }
 
     /// Problem 10: every key press on the Mac waits for the tap callback, so it must answer fast

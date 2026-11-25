@@ -156,8 +156,8 @@ Rebuilt apps are ad-hoc signed, which never touches your keychain, so macOS asks
 ## How it works
 
 1. A Quartz event tap watches modifier keys system-wide (it never records what you type).
-2. While the key is held, `AVAudioEngine` captures the microphone and resamples it to 16 kHz mono.
-3. On release, an energy-based voice detector trims silence (and skips empty recordings that would make Whisper "hallucinate"), then the loaded model transcribes on the GPU via Metal.
+2. While the key is held, and for 0.3 s after you let go so a last word isn't cut, `AVAudioEngine` captures the microphone and resamples it to 16 kHz mono.
+3. On release, a voice detector trims silence and skips empty recordings, which would make Whisper "hallucinate". It judges speech against the room's own background noise, so a quiet voice on a built-in microphone still counts. Quieter stretches are evened out, then the loaded model transcribes on the GPU via Metal.
 4. The text is cleaned up, optionally polished by a local LLM (whose reply is rejected if it adds words, commands or links you didn't say), stripped of control characters, spaced to fit the text around the cursor (read through the Accessibility API) and pasted with a synthetic ⌘V into the app you started in. In terminals line breaks become spaces, so nothing runs by itself. Your clipboard is restored a moment later.
 
 ## License

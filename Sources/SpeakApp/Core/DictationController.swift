@@ -67,11 +67,16 @@ final class DictationController: ObservableObject, @unchecked Sendable {
     private var feedbackShown = false
     private var feedbackWork: ScheduledWork?
     private var maxDurationWork: ScheduledWork?
+    /// Set from letting go of the key until the microphone stops.
+    private var releaseWork: ScheduledWork?
     private var tapRetryWork: ScheduledWork?
     private var requestedListenAccess = false
     private var activeJobs = 0
 
     let maxRecordingSeconds: TimeInterval = 10 * 60
+    /// How long the microphone listens on after the key is let go: people often let go while
+    /// still saying the last word.
+    let releaseTail: TimeInterval = 0.3
     /// Delay before showing the pill for a held key, so shortcuts like fn+⌫ stay invisible.
     private let holdFeedbackDelay: TimeInterval = 0.12
 
@@ -175,7 +180,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
     private func perform(_ action: HotkeyAction) {
         switch action {
         case .start(let handsFree): startRecording(handsFree: handsFree)
-        case .stop: stopAndTranscribe()
+        case .stop: stopAndTranscribe(listenOn: releaseTail)
         case .cancel: cancelRecording(userInitiated: true)
         case .discard: cancelRecording(userInitiated: false)
         case .none: break
@@ -212,6 +217,8 @@ final class DictationController: ObservableObject, @unchecked Sendable {
     // MARK: - Recording
 
     private func startRecording(handsFree: Bool) {
+        // Pressed again while still listening after the last key-up: finish that one first.
+        if releaseWork != nil { stopAndTranscribe() }
         if recorder.isRecording {
             self.handsFree = handsFree
             refreshPhase()
@@ -280,6 +287,11 @@ final class DictationController: ObservableObject, @unchecked Sendable {
     }
 
     private func cancelRecording(userInitiated: Bool) {
+        // The key was already let go, so this dictation is finished: never drop it.
+        if releaseWork != nil {
+            stopAndTranscribe()
+            return
+        }
         guard recorder.isRecording else { return }
         feedbackWork?.cancel()
         maxDurationWork?.cancel()
@@ -297,12 +309,34 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         onOutcome?(.nothing(userInitiated ? "Cancelled" : "Discarded"))
     }
 
-    private func stopAndTranscribe(reachedLimit: Bool = false) {
+    /// Stops listening, after `listenOn` seconds if given, and transcribes. Called again while
+    /// still listening on, it stops at once.
+    private func stopAndTranscribe(reachedLimit: Bool = false, listenOn: TimeInterval = 0) {
         guard recorder.isRecording else { return }
+        if let pending = releaseWork {
+            pending.cancel()
+            releaseWork = nil
+            transcribeRecording(reachedLimit: reachedLimit)
+            return
+        }
         feedbackWork?.cancel()
         maxDurationWork?.cancel()
+        guard listenOn > 0 else {
+            transcribeRecording(reachedLimit: reachedLimit)
+            return
+        }
+        releaseWork = scheduler.after(listenOn) { [weak self] in
+            guard let self, self.releaseWork != nil else { return }
+            self.releaseWork = nil
+            self.transcribeRecording(reachedLimit: false)
+        }
+        refreshPhase()
+    }
+
+    private func transcribeRecording(reachedLimit: Bool) {
         let samples = recorder.stop()
         let audioSeconds = Double(samples.count) / AudioProcessing.sampleRate
+        // Only now, so the microphone never records the sound.
         if settings.playSounds { Sounds.stop() }
 
         activeJobs += 1
@@ -323,11 +357,14 @@ final class DictationController: ObservableObject, @unchecked Sendable {
 
             let analysis = AudioProcessing.analyzeSpeech(samples)
             guard analysis.hasSpeech else {
-                Log.info("No speech in \(String(format: "%.1f", audioSeconds)) s recording")
+                Log.info("No speech in \(String(format: "%.1f", audioSeconds)) s recording | \(Self.levels(analysis))")
                 await MainActor.run { self.finishJob(text: nil, note: "No speech detected", record: nil, front: front, reachedLimit: reachedLimit) }
                 return
             }
-            let audio = AudioProcessing.normalized(Array(samples[analysis.speechRange]))
+            let audio = AudioProcessing.normalized(Array(samples[analysis.speechRange]), background: analysis.background)
+            // Where the kept audio starts and ends in the recording: a word cut at either end shows here.
+            let kept = String(format: "%.1f–%.1f s", Double(analysis.speechRange.lowerBound) / AudioProcessing.sampleRate,
+                              Double(analysis.speechRange.upperBound) / AudioProcessing.sampleRate)
 
             do {
                 let raw = try await engineHost.transcribe(audio, options: options)
@@ -347,7 +384,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
                 }
                 let totalMs = elapsed(started)
                 let finalText = text
-                Log.info("Dictation \(String(format: "%.1f", audioSeconds)) s → \(text.count) chars | speech \(sttMs) ms | polish \(polishMs) ms | total \(totalMs) ms")
+                Log.info("Dictation \(String(format: "%.1f", audioSeconds)) s → \(text.count) chars | kept \(kept), \(Self.levels(analysis)) | speech \(sttMs) ms | polish \(polishMs) ms | total \(totalMs) ms")
                 let record = HistoryEntry(date: Date(), text: finalText, appName: context.appName,
                                           audioSeconds: audioSeconds, processingMs: totalMs,
                                           model: modelName, polished: polished)
@@ -357,6 +394,11 @@ final class DictationController: ObservableObject, @unchecked Sendable {
                 await MainActor.run { self.finishJob(text: nil, note: "Transcription failed", record: nil, front: front, reachedLimit: reachedLimit) }
             }
         }
+    }
+
+    /// The microphone levels of a recording, for the log: numbers only, never what was said.
+    static func levels(_ analysis: AudioProcessing.SpeechAnalysis) -> String {
+        String(format: "voice %.0f dBFS, background %.0f dBFS", analysis.voiceDB, analysis.backgroundDB)
     }
 
     private func finishJob(text: String?, note: String, record: HistoryEntry?, front: FrontApp?, reachedLimit: Bool) {
@@ -397,13 +439,13 @@ final class DictationController: ObservableObject, @unchecked Sendable {
 
     /// Derives the published phase and the overlay from what is actually happening.
     private func refreshPhase(note: String? = nil) {
-        if recorder.isRecording {
+        if recorder.isRecording, releaseWork == nil {
             phase = .listening(handsFree: handsFree)
             if feedbackShown || handsFree {
                 feedbackShown = true
                 presenter.show(.listening(handsFree: handsFree))
             }
-        } else if activeJobs > 0 {
+        } else if activeJobs > 0 || releaseWork != nil {
             phase = .processing
             presenter.show(.processing)
         } else {

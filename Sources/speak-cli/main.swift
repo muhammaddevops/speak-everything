@@ -175,7 +175,7 @@ case "eval":
         let analysis = AudioProcessing.analyzeSpeech(samples)
         var text = ""
         if analysis.hasSpeech {
-            let audio = AudioProcessing.normalized(Array(samples[analysis.speechRange]))
+            let audio = AudioProcessing.normalized(Array(samples[analysis.speechRange]), background: analysis.background)
             let raw = (try? engine.transcribe(audio, options: options)) ?? ""
             text = TextPostProcessor.process(raw, options: PostProcessingOptions())
         }

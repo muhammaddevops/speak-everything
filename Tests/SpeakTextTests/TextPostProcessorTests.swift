@@ -31,8 +31,14 @@ final class TextPostProcessorTests: XCTestCase {
         XCTAssertEqual(clean("Thanks for watching!"), "")
         XCTAssertEqual(clean("♪ ♪"), "")
         XCTAssertEqual(clean("."), "")
+        // What Whisper wrote for breathing and for keyboard clicks in the quiet-microphone clips.
+        XCTAssertEqual(clean(" you"), "")
+        XCTAssertEqual(clean("You."), "")
+        XCTAssertEqual(clean("ご視聴ありがとうございました"), "")
+        XCTAssertEqual(clean("Sous-titres réalisés par la communauté d'Amara.org"), "")
         // Legitimate short dictations survive.
         XCTAssertEqual(clean("Thank you."), "Thank you.")
+        XCTAssertEqual(clean("You did it."), "You did it.")
     }
 
     func testVoiceCommands() {

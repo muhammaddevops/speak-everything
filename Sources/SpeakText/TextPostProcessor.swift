@@ -82,6 +82,15 @@ public enum TextPostProcessor {
         "thanks for watching and see you next time", "please subscribe", "like and subscribe",
         "subtitles by the amaraorg community", "transcription by castingwords",
         "subtitles by", "captions by", "translated by",
+        // Whisper's most common output for breathing or room noise. Only ever dropped as the whole
+        // dictation, so "Thank you" and "You did it" are untouched.
+        "you",
+        // The same subtitle credits in other languages (matched after lower-casing and removing
+        // punctuation and digits).
+        "ご視聴ありがとうございました", "시청해주셔서 감사합니다", "谢谢观看", "字幕由amaraorg社区提供",
+        "untertitel im auftrag des zdf", "untertitel der amaraorgcommunity",
+        "soustitres réalisés par la communauté damaraorg", "subtítulos realizados por la comunidad de amaraorg",
+        "продолжение следует",
     ]
 
     static func isKnownHallucination(_ text: String) -> Bool {
