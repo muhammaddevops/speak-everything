@@ -44,11 +44,12 @@ new_crashes() { # since-marker-file name-pattern
 
 # 1. Dictate, then quit through the normal path: exit code 0 and no crash report.
 touch "$WORK/marker"
-out="$(printf 'dictate %s\nquit\n' "$FIXTURES/en-standup.wav" | "$HOST" 2>&1)"; code=$?
+out="$(printf 'dictate %s\nwindows\nquit\n' "$FIXTURES/en-standup.wav" | "$HOST" 2>&1)"; code=$?
 sleep 5
 if [[ $code -eq 0 ]]; then pass "quits cleanly after a dictation (exit 0)"; else fail "exit code $code on quit"; fi
 crashes="$(new_crashes "$WORK/marker" SpeakEverythingTestHost)"
 if [[ -z "$crashes" ]]; then pass "no crash report"; else fail "crash report: $crashes"; fi
+if grep -qx 'WINDOWS 0' <<<"$out"; then pass "never draws on your screen (no windows)"; else fail "made windows: $(grep '^WINDOWS' <<<"$out")"; fi
 if grep -q -i '^PASTED .*stand.up meeting' <<<"$out"; then pass "pasted: $(grep '^PASTED' <<<"$out" | cut -c8-)"; else fail "wrong or no paste: $out"; fi
 
 # 2. Memory over many dictations.

@@ -12,6 +12,7 @@ import SpeakTestSupport
 //   SpeakEverythingTestHost [--model <id>] [--models-dir <dir>]   then commands on stdin:
 //     dictate <audio file>   prints OUTCOME pasted|copied|nothing [note] and PASTED <json text>
 //     memory                 prints MEMORY <bytes> (physical footprint)
+//     windows                prints how many windows it has made (must be 0)
 //     quit                   quits through the normal NSApp.terminate path
 //   SpeakEverythingTestHost --snapshots <dir>   renders README screenshots with sample data
 
@@ -119,6 +120,9 @@ NotificationCenter.default.addObserver(forName: SpeakApp.didLaunchNotification, 
                 }
             case "memory":
                 emit("MEMORY \(physicalFootprint())")
+            case "windows":
+                // Every window this process has made, shown or not. Tests must make none.
+                DispatchQueue.main.sync { emit("WINDOWS \(NSApp.windows.count)") }
             case "quit":
                 DispatchQueue.main.async { NSApp.terminate(nil) }
                 return

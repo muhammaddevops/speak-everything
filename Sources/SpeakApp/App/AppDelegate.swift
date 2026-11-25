@@ -10,7 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let history: HistoryStore
     private let engineHost: EngineHost
     private let downloader: ModelDownloader
-    private let overlay = OverlayController()
+    /// The pill. A headless app (the test host) gets none, so tests never draw on your screen.
+    private let overlay: FeedbackPresenter
     private let windows = WindowManager()
     private(set) var controller: DictationController!
     private var statusBar: StatusBarController?
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history = HistoryStore(directory: options.dataDirectory)
         engineHost = EngineHost(modelsDirectory: options.modelsDirectory)
         downloader = ModelDownloader(modelsDirectory: options.modelsDirectory)
+        overlay = options.headless ? NoOverlay() : OverlayController()
         super.init()
     }
 
@@ -158,4 +160,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSApp.mainMenu = main
     }
+}
+
+/// Shows nothing: for a headless app.
+private final class NoOverlay: FeedbackPresenter {
+    func show(_ mode: OverlayModel.Mode) {}
+    func flash(_ text: String, symbol: String, duration: TimeInterval) {}
+    func hide() {}
+    func pushLevel(_ level: Float) {}
 }

@@ -31,11 +31,12 @@ What `make test` checks:
 
 What `make test-app` checks:
 - clean quit with no crash report;
+- nothing drawn on your screen (the test host makes no windows);
 - flat memory over many dictations;
 - injection blocked;
 - a tampered model refused.
 
-**Test host.** Layer 3 runs `SpeakEverythingTestHost`. It's the real app logic with fake system services, temporary data, no menu bar item and no bundle identifier. It's signed like the app (hardened runtime, same entitlements) and driven over stdin. It is never shipped. It also renders the README screenshots, with sample data:
+**Test host.** Layer 3 runs `SpeakEverythingTestHost`. It's the real app logic with fake system services, temporary data, no menu bar item, no windows (not even the pill) and no bundle identifier. It's signed like the app (hardened runtime, same entitlements) and driven over stdin. It is never shipped. It also renders the README screenshots, with sample data:
 
 ```bash
 swift build -c release --product SpeakEverythingTestHost
