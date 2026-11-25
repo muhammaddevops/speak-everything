@@ -79,3 +79,14 @@ final class TextSafetyTests: XCTestCase {
         XCTAssertEqual(TextSafety.prepareForPaste("a\u{1B}[31mb", bundleID: "com.apple.Notes"), "ab")
     }
 }
+
+final class WordErrorRateTests: XCTestCase {
+    func testCountsSubstitutionsDeletionsAndInsertions() {
+        XCTAssertEqual(WordErrorRate.rate(reference: "The cat sat on the mat.", hypothesis: "the cat sat on the mat"), 0)
+        XCTAssertEqual(WordErrorRate.rate(reference: "the cat sat on the mat", hypothesis: "the dog sat on mat"), 2.0 / 6.0, accuracy: 1e-9)
+        XCTAssertEqual(WordErrorRate.rate(reference: "hello", hypothesis: "hello there friend"), 2.0, accuracy: 1e-9)
+        XCTAssertEqual(WordErrorRate.rate(reference: "It’s fine", hypothesis: "it's fine"), 0)
+        XCTAssertEqual(WordErrorRate.rate(reference: "", hypothesis: ""), 0)
+        XCTAssertEqual(WordErrorRate.rate(reference: "", hypothesis: "thank you"), 1)
+    }
+}

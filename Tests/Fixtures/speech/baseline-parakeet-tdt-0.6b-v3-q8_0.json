@@ -1,0 +1,205 @@
+{
+  "clips" : [
+    {
+      "audioSeconds" : 2.7559374999999999,
+      "file" : "en-standup.wav",
+      "hypothesis" : "Let's move the stand-up meeting to tomorrow morning.",
+      "language" : "en",
+      "ms" : 46,
+      "reference" : "Let's move the stand up meeting to tomorrow morning.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 3.411375,
+      "file" : "en-report.wav",
+      "hypothesis" : "Please send the quarterly report to the whole team before Friday.",
+      "language" : "en",
+      "ms" : 50,
+      "reference" : "Please send the quarterly report to the whole team before Friday.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 4.2221250000000001,
+      "file" : "en-ship.wav",
+      "hypothesis" : "I think we should ship the new version next week, but only after testing.",
+      "language" : "en",
+      "ms" : 53,
+      "reference" : "I think we should ship the new version next week, but only after testing.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 3.0996250000000001,
+      "file" : "en-remind.wav",
+      "hypothesis" : "Can you remind me to call my sister when I get home?",
+      "language" : "en",
+      "ms" : 44,
+      "reference" : "Can you remind me to call my sister when I get home?",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 2.67075,
+      "file" : "en-fox.wav",
+      "hypothesis" : "The quick brown fox jumps over the lazy dog.",
+      "language" : "en",
+      "ms" : 42,
+      "reference" : "The quick brown fox jumps over the lazy dog.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 3.5314999999999999,
+      "file" : "en-names.wav",
+      "hypothesis" : "Schedule a call with Priya, Oliver and Ghosi on Thursday.",
+      "language" : "en",
+      "ms" : 50,
+      "reference" : "Schedule a call with Priya, Oliver and Ngozi on Thursday.",
+      "wer" : 0.10000000000000001
+    },
+    {
+      "audioSeconds" : 2.9378125000000002,
+      "file" : "en-numbers.wav",
+      "hypothesis" : "The meeting is at 3.30 in room 204.",
+      "language" : "en",
+      "ms" : 45,
+      "reference" : "The meeting is at three thirty in room two hundred and four.",
+      "wer" : 0.5
+    },
+    {
+      "audioSeconds" : 18.521875000000001,
+      "file" : "en-long.wav",
+      "hypothesis" : "Thanks for the update on the project. I've read through the draft, and overall it looks good. There are a few places where the numbers don't line up with last month's figures, so could you double check the second table? Also, the summary at the top could be shorter. Once those changes are in, I'm happy for it to go out to the client.",
+      "language" : "en",
+      "ms" : 161,
+      "reference" : "Thanks for the update on the project. I've read through the draft, and overall it looks good. There are a few places where the numbers don't line up with last month's figures, so could you double check the second table? Also, the summary at the top could be shorter. Once those changes are in, I'm happy for it to go out to the client.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 2.3778125000000001,
+      "file" : "en-gb-settings.wav",
+      "hypothesis" : "Open the settings and turn on dark mode.",
+      "language" : "en",
+      "ms" : 35,
+      "reference" : "Open the settings and turn on dark mode.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 3.1368125,
+      "file" : "en-au-shopping.wav",
+      "hypothesis" : "Remember to buy eggs, milk, bread and coffee.",
+      "language" : "en",
+      "ms" : 44,
+      "reference" : "Remember to buy eggs, milk, bread and coffee.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 2.4087499999999999,
+      "file" : "en-ie-train.wav",
+      "hypothesis" : "What time does the train to Edinburgh leave?",
+      "language" : "en",
+      "ms" : 37,
+      "reference" : "What time does the train to Edinburgh leave?",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 2.3005624999999998,
+      "file" : "en-in-review.wav",
+      "hypothesis" : "I'll review the pull request after lunch.",
+      "language" : "en",
+      "ms" : 37,
+      "reference" : "I'll review the pull request after lunch.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 4.3977500000000003,
+      "file" : "fr-table.wav",
+      "hypothesis" : "Bonjour, je voudrais réserver une table pour deux personnes ce soir.",
+      "language" : "fr",
+      "ms" : 52,
+      "reference" : "Bonjour, je voudrais réserver une table pour deux personnes ce soir.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 2.9148749999999999,
+      "file" : "de-meeting.wav",
+      "hypothesis" : "Können wir das Meeting auf nächste Woche verschieben?",
+      "language" : "de",
+      "ms" : 45,
+      "reference" : "Können wir das Meeting auf nächste Woche verschieben?",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 2.7548750000000002,
+      "file" : "es-document.wav",
+      "hypothesis" : "Por favor, envíame el documento antes del viernes.",
+      "language" : "es",
+      "ms" : 43,
+      "reference" : "Por favor, envíame el documento antes del viernes.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 2.4221249999999999,
+      "file" : "it-station.wav",
+      "hypothesis" : "Ci vediamo domani mattina alla stazione.",
+      "language" : "it",
+      "ms" : 36,
+      "reference" : "Ci vediamo domani mattina alla stazione.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 2.6219375,
+      "file" : "pt-thanks.wav",
+      "hypothesis" : "Obrigado pela ajuda. Até amanhã.",
+      "language" : "pt",
+      "ms" : 41,
+      "reference" : "Obrigado pela ajuda, até amanhã.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 1.657375,
+      "file" : "nl-call.wav",
+      "hypothesis" : "Kun je me morgen even bellen?",
+      "language" : "nl",
+      "ms" : 31,
+      "reference" : "Kun je me morgen even bellen?",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 1.8888125,
+      "file" : "pl-thanks.wav",
+      "hypothesis" : "Dziękuję bardzo za pomoc.",
+      "language" : "pl",
+      "ms" : 31,
+      "reference" : "Dziękuję bardzo za pomoc.",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 3,
+      "file" : "none-silence.wav",
+      "hypothesis" : "",
+      "language" : "none",
+      "ms" : 0,
+      "reference" : "",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 3,
+      "file" : "none-hiss.wav",
+      "hypothesis" : "",
+      "language" : "none",
+      "ms" : 0,
+      "reference" : "",
+      "wer" : 0
+    },
+    {
+      "audioSeconds" : 3,
+      "file" : "none-hum.wav",
+      "hypothesis" : "",
+      "language" : "none",
+      "ms" : 0,
+      "reference" : "",
+      "wer" : 0
+    }
+  ],
+  "model" : "parakeet-tdt-0.6b-v3-q8_0",
+  "realtimeFactor" : 0.01167871205189625,
+  "wer" : 0.031818181818181815
+}
