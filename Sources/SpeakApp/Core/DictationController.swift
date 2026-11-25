@@ -331,7 +331,7 @@ final class DictationController: ObservableObject, @unchecked Sendable {
                         text = try await polisher.polish(text, context: context, config: polishConfig)
                         polished = true
                     } catch {
-                        Log.error("AI polish skipped: \(error.localizedDescription)")
+                        Log.error("AI polish skipped: \(LLMPolisher.logDescription(error))")
                     }
                     polishMs = elapsed(polishStarted)
                 }

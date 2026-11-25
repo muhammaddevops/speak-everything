@@ -21,6 +21,9 @@ public enum Log {
         lock.lock()
         self.directory = directory
         lock.unlock()
+        // Older versions created the log readable by everyone.
+        let file = directory.appendingPathComponent("SpeakEverything.log")
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 
     public static var fileURL: URL? {
@@ -55,12 +58,13 @@ public enum Log {
                let size = attrs[.size] as? NSNumber, size.intValue > 2_000_000 {
                 try? fm.removeItem(at: url)
             }
+            if !fm.fileExists(atPath: url.path) {
+                fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            }
             if let handle = try? FileHandle(forWritingTo: url) {
                 handle.seekToEndOfFile()
                 handle.write(data)
                 try? handle.close()
-            } else {
-                try? data.write(to: url)
             }
         }
     }

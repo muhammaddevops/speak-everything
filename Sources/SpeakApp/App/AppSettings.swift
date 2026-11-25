@@ -53,6 +53,11 @@ final class AppSettings: ObservableObject {
         onboardingCompleted = bool("onboardingCompleted", false)
     }
 
+    /// Everything stored in the settings domain (tests check no dictated text ends up there).
+    func defaultsSnapshot() -> [String: Any] {
+        defaults.dictionaryRepresentation()
+    }
+
     var selectedModel: ModelInfo {
         ModelCatalog.model(id: modelID) ?? ModelCatalog.defaultModel
     }

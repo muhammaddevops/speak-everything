@@ -152,6 +152,17 @@ public final class LLMPolisher: @unchecked Sendable {
         }
     }
 
+    /// What may be logged about a polish failure: never the server's own message, which can
+    /// repeat what was dictated.
+    public static func logDescription(_ error: Error) -> String {
+        switch error {
+        case PolishError.server: return "the AI server returned an error"
+        case let error as PolishError: return error.localizedDescription
+        case let error as URLError: return "network error \(error.code.rawValue)"
+        default: return String(describing: type(of: error))
+        }
+    }
+
     // MARK: - Forwarders kept for callers and tests
 
     public static func sanitize(_ output: String, original: String) -> String? {
