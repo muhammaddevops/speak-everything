@@ -24,7 +24,7 @@ Inspired by [Willow](https://willowvoice.com/), but 100% open source and 100% on
 
 ## Install
 
-Requirements: macOS 14 Sonoma or later, Apple Silicon recommended, and the Xcode command-line tools (`xcode-select --install`).
+Requirements: macOS 14 Sonoma or later, Apple Silicon recommended, the Xcode command-line tools (`xcode-select --install`) and cmake (`brew install cmake`).
 
 ```bash
 git clone https://github.com/muhammaddevops/speak-everything.git
@@ -32,7 +32,7 @@ cd speak-everything
 make install        # builds SpeakEverything.app, copies it to /Applications and opens it
 ```
 
-`make app` builds `build/SpeakEverything.app` without installing it. The build downloads the official prebuilt whisper.cpp framework from GitHub and verifies its SHA-256 checksum.
+`make app` builds `build/SpeakEverything.app` without installing it. The build downloads the whisper.cpp source from GitHub, checks its SHA-256 and builds it into the app.
 
 ### First run
 
@@ -87,16 +87,18 @@ ollama serve &           # or open the Ollama app
 ollama pull qwen3:4b     # small and fast; qwen3:8b or gemma3 also work well
 ```
 
-Then turn on Settings › Writing › **Polish dictation with a local AI model** and press *Test with a sample*. A warm 8B model adds about 0.5 s on an M4 Pro, and SpeakEverything loads it in the background as soon as you start talking. If the server is unreachable, or the model answers your text instead of cleaning it up, the plain transcript is used.
+Then turn on Settings › Writing › **Polish dictation with a local AI model** and press *Test with a sample*. Polish only talks to a server on this Mac; to use one on another machine you have to switch on *Send dictations to another machine* for that address. A warm 8B model adds about 0.5 s on an M4 Pro, and SpeakEverything loads it in the background as soon as you start talking. If the server is unreachable, or the model answers your text instead of cleaning it up, the plain transcript is used.
 
 <br clear="right">
 
 ## Privacy
 
 - Audio is captured only while you dictate and is never written to disk.
-- Transcription happens on your Mac; the only network requests are model downloads from Hugging Face and, if you enable it, your own local LLM server.
+- Transcription happens on your Mac. The only network requests are model downloads from Hugging Face (pinned to a fixed version and checked against their SHA-256) and, if you enable it, your own local LLM server. Another machine is never contacted unless you allow it.
+- The text is pasted only into the app you started dictating in; if you switch apps meanwhile it is copied instead. The temporary clipboard entry stays off Universal Clipboard, and a copied password is never put back on the clipboard.
 - History lives in `~/Library/Application Support/SpeakEverything/history.json` and can be turned off or cleared in Settings › History.
-- The log (`~/Library/Logs/SpeakEverything.log`) records timings and errors, never what you said.
+- The log (`~/Library/Logs/SpeakEverything.log`) records timings and errors, never what you said. History and log are readable only by your user account.
+- The app is signed with the hardened runtime and whisper.cpp is built in, so other programs can't inject code into it to borrow its microphone and keyboard permissions. See [SECURITY.md](SECURITY.md) for the threat model and its limits.
 
 ## Troubleshooting
 
@@ -107,6 +109,7 @@ Then turn on Settings › Writing › **Polish dictation with a local AI model**
 - **The emoji picker or input-source switcher pops up.** Set "Press 🌐 key to" to "Do Nothing" (see *First run*), or pick another key.
 - **Apple's own Dictation starts as well.** Change or disable its shortcut in System Settings › Keyboard › Dictation.
 - **AirPods sound bad while dictating.** Bluetooth headsets switch to call quality while their mic is in use. Choose the built-in microphone in Settings › General.
+- **"Copied, not pasted".** You switched apps before the text was ready, or a hands-free dictation reached the 10-minute limit, so the text was put on the clipboard instead of typed into whatever was in front. Press ⌘V where you want it.
 - **Wrong language.** Parakeet supports English and European languages only. For anything else, switch to Whisper Large v3 Turbo and optionally set the spoken language in Settings › Models.
 
 ## Command-line tool
@@ -126,36 +129,36 @@ make cli
 
 ```text
 Sources/
-  SpeakCore/          engine-independent core (unit-tested)
-    Engines/          Whisper + Parakeet via whisper.cpp
-    Audio/            voice-activity detection, trimming, normalisation
-    Text/             filler removal, voice commands, vocabulary, replacements, smart spacing
-    LLM/              optional Ollama / OpenAI-compatible polish with output guard
-    Hotkey/           push-to-talk / double-tap / hands-free state machine
-    Models/           model catalog
-  SpeakEverything/    the menu bar app (AppKit + SwiftUI)
-    Core/             event tap, microphone, paste, permissions, downloads, history
-    UI/               overlay pill, menu bar, settings, onboarding
+  SpeakText/          pure logic: clean-up, paste safety, hotkey state machine, AI prompt and output check
+  SpeakCore/          speech engines (whisper.cpp), audio processing, model catalog and checksums, AI polish client
+  SpeakApp/           the app's logic and UI; reaches macOS only through the protocols in SystemServices.swift
+  SpeakSystem/        the real keyboard tap, microphone, ⌘V, Accessibility reads and permission requests
+  SpeakEverything/    the app: wires SpeakSystem into SpeakApp
+  SpeakTestSupport/   fakes, a manual clock, a scripted engine and a network stub for tests
+  SpeakEverythingTestHost/  test-only stand-in for the app (never shipped)
   speak-cli/          command-line tool
-Tests/SpeakCoreTests/ unit tests
-scripts/              fetch-whisper.sh, build-app.sh, make-icon.swift
+Tests/                SpeakTextTests, SpeakCoreTests, SpeakAppTests, Fixtures/speech
+scripts/              build-whisper.sh, build-app.sh, audit-app.sh, check-no-prompt-symbols.sh,
+                      test-app.sh, speech-eval.sh, make-fixtures.sh, make-icon.swift
 ```
 
 ```bash
-make test                     # unit tests
+make test-all                 # every test layer, with a summary (see docs/TESTING.md)
+make test                     # unit, property and component tests (seconds)
 make run                      # build and launch from build/
 SPEAK_VERBOSE=1 …             # show whisper.cpp / ggml logs
-SPEAK_SNAPSHOT_DIR=docs/images .build/release/SpeakEverything   # re-render the screenshots
 ```
 
-To keep the Accessibility permission across rebuilds, sign with a stable identity: `SIGN_IDENTITY="Your Code Signing Cert" make app`.
+No automated test shows a permission prompt or touches your copy of the app; [docs/TESTING.md](docs/TESTING.md) explains the layers and has a manual checklist for what only real permissions can test.
+
+Rebuilt apps are ad-hoc signed, which never touches your keychain, so macOS asks for Accessibility again after each rebuild. `SIGN_IDENTITY="Developer ID Application: …" make app` keeps the permission, but codesign then needs that identity's key from your keychain.
 
 ## How it works
 
 1. A Quartz event tap watches modifier keys system-wide (it never records what you type).
 2. While the key is held, `AVAudioEngine` captures the microphone and resamples it to 16 kHz mono.
 3. On release, an energy-based voice detector trims silence (and skips empty recordings that would make Whisper "hallucinate"), then the loaded model transcribes on the GPU via Metal.
-4. The text is cleaned up, optionally polished by a local LLM, spaced to fit the text around the cursor (read through the Accessibility API) and pasted with a synthetic ⌘V. Your clipboard is restored a moment later.
+4. The text is cleaned up, optionally polished by a local LLM (whose reply is rejected if it adds words, commands or links you didn't say), stripped of control characters, spaced to fit the text around the cursor (read through the Accessibility API) and pasted with a synthetic ⌘V into the app you started in. In terminals line breaks become spaces, so nothing runs by itself. Your clipboard is restored a moment later.
 
 ## License
 

@@ -6,7 +6,7 @@
 # for other code, which would then run with the app's Accessibility and Microphone permissions,
 # and an ad-hoc signed framework can't pass the hardened runtime's library validation.
 #
-# Needs cmake (brew install cmake) and Xcode.
+# Needs cmake (brew install cmake) and the Xcode command-line tools.
 set -euo pipefail
 
 VERSION="b5454"
@@ -99,9 +99,44 @@ module whisper {
 }
 EOF
 
-rm -rf "$VENDOR/whisper.xcframework"
-mkdir -p "$VENDOR"
-xcodebuild -create-xcframework -library "$TMP/libwhisper.a" -headers "$HEADERS" \
-  -output "$VENDOR/whisper.xcframework" >/dev/null
+# Package as an XCFramework by hand (what `xcodebuild -create-xcframework` writes), so the build
+# only needs the command-line tools, not the full Xcode.
+XCF="$VENDOR/whisper.xcframework"
+SLICE="macos-$ARCH"
+rm -rf "$XCF"
+mkdir -p "$XCF/$SLICE"
+mv "$TMP/libwhisper.a" "$XCF/$SLICE/libwhisper.a"
+mv "$HEADERS" "$XCF/$SLICE/Headers"
+cat > "$XCF/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AvailableLibraries</key>
+	<array>
+		<dict>
+			<key>BinaryPath</key>
+			<string>libwhisper.a</string>
+			<key>HeadersPath</key>
+			<string>Headers</string>
+			<key>LibraryIdentifier</key>
+			<string>$SLICE</string>
+			<key>LibraryPath</key>
+			<string>libwhisper.a</string>
+			<key>SupportedArchitectures</key>
+			<array>
+				<string>$ARCH</string>
+			</array>
+			<key>SupportedPlatform</key>
+			<string>macos</string>
+		</dict>
+	</array>
+	<key>CFBundlePackageType</key>
+	<string>XFWK</string>
+	<key>XCFrameworkFormatVersion</key>
+	<string>1.0</string>
+</dict>
+</plist>
+PLIST
 echo "$WANT" > "$STAMP"
 echo "whisper.xcframework (static) ready in Vendor/"

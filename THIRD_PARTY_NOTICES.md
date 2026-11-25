@@ -1,6 +1,6 @@
 # Third-party notices
 
-SpeakEverything itself is MIT-licensed. It uses the following open-source software and open-weight models. None of them are bundled in this repository: the whisper.cpp framework is downloaded at build time by `scripts/fetch-whisper.sh`, and models are downloaded by the app on request.
+SpeakEverything itself is MIT-licensed. It uses the following open-source software and open-weight models. None of them are bundled in this repository: the whisper.cpp source is downloaded at build time by `scripts/build-whisper.sh` (checksum-verified) and compiled into the app binary, and models are downloaded by the app on request.
 
 | Component | Use | License | Source |
 | --- | --- | --- | --- |
