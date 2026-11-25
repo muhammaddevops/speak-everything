@@ -34,6 +34,32 @@ final class ClipboardTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "what you copied")
     }
 
+    /// A busy app (here: 3 s) handled the ⌘V after the old clipboard was put back, and pasted
+    /// that instead of the dictation. The old clipboard must go back only once the app has read.
+    func testABusyAppPastesTheDictationNotYourOldClipboard() {
+        copyUserContent { $0.setString("a job ad you copied earlier", forType: .string) }
+        poster.busy = true
+        writer.insert("dictated words", restoreClipboard: true)
+        clock.advance(by: 3)
+        poster.handlePendingPastes()
+        XCTAssertEqual(poster.pastes, ["dictated words"])
+        clock.advance(by: 1)
+        XCTAssertEqual(pasteboard.string(forType: .string), "a job ad you copied earlier")
+    }
+
+    /// If nothing reads the paste (no text field had focus), the old clipboard isn't put back
+    /// later, so a ⌘V that arrives late can never paste it.
+    func testAPasteNothingReadLeavesTheDictationOnTheClipboard() {
+        copyUserContent { $0.setString("old", forType: .string) }
+        poster.busy = true
+        writer.insert("dictated", restoreClipboard: true)
+        clock.advance(by: 30)
+        poster.handlePendingPastes()
+        XCTAssertEqual(poster.pastes, ["dictated"])
+        clock.advance(by: 5)
+        XCTAssertEqual(pasteboard.string(forType: .string), "dictated")
+    }
+
     func testRestoresImagesAndMultipleItems() {
         let png = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8,
                                    samplesPerPixel: 4, hasAlpha: true, isPlanar: false,

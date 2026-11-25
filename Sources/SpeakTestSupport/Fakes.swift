@@ -76,7 +76,27 @@ public final class RecordingKeyPoster: KeyPoster {
         self.pasteboard = pasteboard
     }
 
+    /// A busy app: ⌘V waits in its queue until `handlePendingPastes()`.
+    public var busy = false
+    private var pending = 0
+
     public func postPaste() {
+        if busy {
+            pending += 1
+            return
+        }
+        read()
+    }
+
+    /// The busy app gets round to the ⌘V presses it was sent.
+    public func handlePendingPastes() {
+        while pending > 0 {
+            pending -= 1
+            read()
+        }
+    }
+
+    private func read() {
         let text = pasteboard.string(forType: .string) ?? ""
         pastes.append(text)
         onPaste?(text)

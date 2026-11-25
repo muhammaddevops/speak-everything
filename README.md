@@ -19,7 +19,7 @@ Inspired by [Willow](https://willowvoice.com/), but 100% open source and 100% on
 - **Optional AI polish:** run a local open-source LLM through [Ollama](https://ollama.com) or any OpenAI-compatible server (llama.cpp, vLLM…) to fix grammar, apply self-corrections ("at 3, no, 4pm" → "at 4pm"), format spoken lists and match the tone of the app you're in (chat vs. email vs. code editor).
 - **Your words:** custom vocabulary (names, jargon) and replacements ("my email" → `me@example.com`).
 - **Multilingual:** Parakeet auto-detects English and 24 European languages; Whisper handles 99 languages including Arabic, Urdu, Hindi, Turkish, Chinese and Japanese.
-- **Polite to your clipboard:** your clipboard is restored after each insertion, and clipboard managers are told to ignore the temporary entry.
+- **Polite to your clipboard:** your clipboard is restored once the app you're typing into has taken the dictation, and clipboard managers are told to ignore the temporary entry.
 - **History:** recent dictations are kept on your Mac (can be turned off) and the last one can be re-pasted from the menu bar.
 
 ## Install
@@ -158,7 +158,7 @@ Rebuilt apps are ad-hoc signed, which never touches your keychain, so macOS asks
 1. A Quartz event tap watches modifier keys system-wide (it never records what you type).
 2. While the key is held, and for 0.3 s after you let go so a last word isn't cut, `AVAudioEngine` captures the microphone and resamples it to 16 kHz mono.
 3. On release, a voice detector trims silence and skips empty recordings, which would make Whisper "hallucinate". It judges speech against the room's own background noise, so a quiet voice on a built-in microphone still counts. Quieter stretches are evened out, then the loaded model transcribes on the GPU via Metal.
-4. The text is cleaned up, optionally polished by a local LLM (whose reply is rejected if it adds words, commands or links you didn't say), stripped of control characters, spaced to fit the text around the cursor (read through the Accessibility API) and pasted with a synthetic ⌘V into the app you started in. In terminals line breaks become spaces, so nothing runs by itself. Your clipboard is restored a moment later.
+4. The text is cleaned up, optionally polished by a local LLM (whose reply is rejected if it adds words, commands or links you didn't say), stripped of control characters, spaced to fit the text around the cursor (read through the Accessibility API) and pasted with a synthetic ⌘V into the app you started in. In terminals line breaks become spaces, so nothing runs by itself. Your clipboard is restored once that app has read the dictation, so a busy app can never paste your old clipboard instead.
 
 ## License
 
