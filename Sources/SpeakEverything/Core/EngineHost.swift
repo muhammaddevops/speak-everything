@@ -29,6 +29,7 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
     // Only touched on `queue`.
     private var engine: TranscriptionEngine?
     private var engineModelID: String?
+    private var lastUsed = Date()
     // Only touched on main.
     private var requestedModelID: String?
 
@@ -60,6 +61,7 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
                     EngineFactory.warmUp(engine)
                     self.engine = engine
                     self.engineModelID = model.id
+                    self.lastUsed = Date()
                     Log.info("Loaded \(model.id) in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
                 } catch {
                     Log.error("Failed to load \(model.id): \(error.localizedDescription)")
@@ -75,6 +77,17 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// Frees the model before the app exits. whisper.cpp's Metal backend aborts in its static
+    /// destructors if model memory is still allocated at exit, which made Quit crash the app.
+    /// Waits for any transcription in progress; the engine queue never waits on main, so this
+    /// can't deadlock.
+    func shutdown() {
+        queue.sync {
+            engine = nil
+            engineModelID = nil
+        }
+    }
+
     func unload() {
         requestedModelID = nil
         state = .idle
@@ -84,14 +97,32 @@ final class EngineHost: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// Called when a dictation starts. After a while unused, macOS may compress or swap the
+    /// model's memory to make room for other apps, and the next transcription then stalls for
+    /// seconds while it is read back in. A tiny inference now, while the user is still speaking,
+    /// brings it back so the real transcription right after runs at full speed. When the model
+    /// is still in memory this costs a few tens of milliseconds and finishes long before key-up.
+    func prewarmIfIdle(after idle: TimeInterval = 60) {
+        queue.async { [weak self] in
+            guard let self, let engine = self.engine else { return }
+            let idleFor = Date().timeIntervalSince(self.lastUsed)
+            guard idleFor >= idle else { return }
+            let started = Date()
+            EngineFactory.warmUp(engine)
+            self.lastUsed = Date()
+            Log.info("Pre-warmed model after \(Int(idleFor)) s unused in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+        }
+    }
+
     /// Transcribes on the engine queue. Calls made while a model is loading wait for it.
     func transcribe(_ samples: [Float], options: TranscriptionOptions) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
             queue.async { [weak self] in
-                guard let engine = self?.engine else {
+                guard let self, let engine = self.engine else {
                     continuation.resume(throwing: EngineError.transcriptionFailed("No speech model is loaded."))
                     return
                 }
+                defer { self.lastUsed = Date() }
                 do {
                     continuation.resume(returning: try engine.transcribe(samples, options: options))
                 } catch {

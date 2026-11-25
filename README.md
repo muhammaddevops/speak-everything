@@ -100,7 +100,7 @@ Then turn on Settings › Writing › **Polish dictation with a local AI model**
 
 ## Troubleshooting
 
-- **Nothing happens when I hold the key.** Check the menu bar icon menu: it says what's missing. After rebuilding the app, macOS treats it as a new program. Turn SpeakEverything off and on again in Privacy & Security › Accessibility, or reset it with:
+- **Nothing happens when I hold the key.** Check the menu bar icon menu: it says what's missing. After rebuilding the app, macOS treats it as a new program, so the old Accessibility entry no longer applies. At launch the app removes that entry and asks again: switch SpeakEverything on in Privacy & Security › Accessibility. If it still won't take, reset it by hand, relaunch the app and switch it on again:
   ```bash
   tccutil reset Accessibility io.github.muhammaddevops.speakeverything
   ```

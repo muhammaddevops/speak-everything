@@ -4,10 +4,12 @@
 #   scripts/build-app.sh                 # release build, ad-hoc signed
 #   SIGN_IDENTITY="Developer ID Application: …" scripts/build-app.sh
 #
-# Ad-hoc signed builds work fine, but macOS ties the Accessibility permission to the exact
-# binary, so after rebuilding you need to re-enable SpeakEverything in
-# System Settings › Privacy & Security › Accessibility. Signing with a stable identity
-# (even a self-signed "Code Signing" certificate) avoids that.
+# Ad-hoc signing never touches your keychain. macOS ties the Accessibility permission to the
+# exact binary, though, so after rebuilding you need to switch SpeakEverything on again in
+# System Settings › Privacy & Security › Accessibility (the app replaces its old entry and asks
+# at launch). A real signing identity keeps the permission across rebuilds, but codesign then
+# needs that identity's key from your keychain, and macOS asks for your keychain password each
+# time unless you've allowed codesign to use it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

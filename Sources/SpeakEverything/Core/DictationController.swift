@@ -84,14 +84,22 @@ final class DictationController: ObservableObject, @unchecked Sendable {
         hotkeyAvailable = false
         guard tapRetryTimer == nil else { return }
         Log.info("Keyboard monitoring unavailable until Accessibility permission is granted")
+        if !Permissions.accessibilityGranted {
+            // Puts a working entry for this build in the Accessibility list and shows macOS's
+            // prompt, so there is always something to switch on.
+            Permissions.registerFreshAccessibilityEntry()
+            Log.info("Asked macOS for Accessibility permission")
+        }
         // Pick the permission up as soon as it's granted, no relaunch needed.
         tapRetryTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             guard let self, Permissions.accessibilityGranted else { return }
             if self.monitor.start() {
+                Log.info("Accessibility permission granted")
                 self.hotkeyAvailable = true
                 self.tapRetryTimer?.invalidate()
                 self.tapRetryTimer = nil
             } else if !self.requestedListenAccess {
+                Log.error("Accessibility is granted but the keyboard event tap could not be created; asking for Input Monitoring")
                 self.requestedListenAccess = true
                 _ = CGRequestListenEventAccess()
             }
@@ -163,6 +171,8 @@ final class DictationController: ObservableObject, @unchecked Sendable {
             return
         }
         engineHost.ensureLoaded(model)
+        // Runs on the engine queue, so it overlaps with speaking and never delays the microphone.
+        engineHost.prewarmIfIdle()
 
         let front = NSWorkspace.shared.frontmostApplication
         recordingContext = PolishContext(appName: front?.localizedName, bundleID: front?.bundleIdentifier)
