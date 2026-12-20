@@ -6,7 +6,8 @@
 # for other code, which would then run with the app's Accessibility and Microphone permissions,
 # and an ad-hoc signed framework can't pass the hardened runtime's library validation.
 #
-# Needs cmake (brew install cmake) and the Xcode command-line tools.
+# Needs the Xcode command-line tools. It uses your cmake if you have one; otherwise it downloads
+# CMake from Kitware's GitHub releases (a fixed version, checked against its SHA-256) into Vendor/.
 set -euo pipefail
 
 VERSION="b5454"
@@ -14,6 +15,8 @@ SHA256="9aa617f410d9c7f0dae952eb2b77eafdcfb310c2d622cca1f83633fd89a213bc"
 URL="https://github.com/ggml-org/whisper.cpp/archive/refs/tags/${VERSION}.tar.gz"
 ARCH="$(uname -m)"
 DEPLOYMENT_TARGET="14.0"
+CMAKE_VERSION="4.5.1"
+CMAKE_SHA256="e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d"  # Kitware's cmake-4.5.1-SHA-256.txt
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VENDOR="$ROOT/Vendor"
@@ -24,13 +27,27 @@ if [[ -d "$VENDOR/whisper.xcframework" && -f "$STAMP" && "$(cat "$STAMP")" == "$
   exit 0
 fi
 
-if ! command -v cmake >/dev/null; then
-  echo "cmake is needed to build whisper.cpp. Install it with: brew install cmake" >&2
-  exit 1
-fi
-
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+
+# Your own cmake if you have one, or a copy of CMake kept in Vendor/ (no Homebrew needed).
+CMAKE="$(command -v cmake || true)"
+if [[ -z "$CMAKE" ]]; then
+  CMAKE="$VENDOR/cmake-$CMAKE_VERSION/CMake.app/Contents/bin/cmake"
+  if [[ ! -x "$CMAKE" ]]; then
+    echo "cmake isn't installed, so downloading CMake ${CMAKE_VERSION} from Kitware (about 90 MB)…"
+    curl -fsSL --retry 3 -o "$TMP/cmake.tar.gz" \
+      "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-macos-universal.tar.gz"
+    if ! echo "${CMAKE_SHA256}  $TMP/cmake.tar.gz" | shasum -a 256 -c - >/dev/null; then
+      echo "The CMake download doesn't match its checksum, so it wasn't used." >&2
+      exit 1
+    fi
+    rm -rf "$VENDOR/cmake-$CMAKE_VERSION"
+    mkdir -p "$VENDOR/cmake-$CMAKE_VERSION"
+    tar -xzf "$TMP/cmake.tar.gz" -C "$VENDOR/cmake-$CMAKE_VERSION" --strip-components 1
+    rm "$TMP/cmake.tar.gz"
+  fi
+fi
 
 echo "Downloading whisper.cpp ${VERSION} source…"
 curl -fsSL --retry 3 -o "$TMP/src.tar.gz" "$URL"
@@ -41,7 +58,7 @@ SRC="$TMP/whisper.cpp-${VERSION}"
 # Same options as upstream's build-xcframework.sh, minus the step that turns the static
 # libraries into a shared framework.
 echo "Building whisper.cpp ${VERSION} (${ARCH}, static)…"
-if ! cmake -S "$SRC" -B "$TMP/build" \
+if ! "$CMAKE" -S "$SRC" -B "$TMP/build" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET" \
@@ -58,7 +75,7 @@ if ! cmake -S "$SRC" -B "$TMP/build" \
   tail -40 "$TMP/configure.log" >&2
   exit 1
 fi
-if ! cmake --build "$TMP/build" --config Release -j "$(sysctl -n hw.ncpu)" >"$TMP/build.log" 2>&1; then
+if ! "$CMAKE" --build "$TMP/build" --config Release -j "$(sysctl -n hw.ncpu)" >"$TMP/build.log" 2>&1; then
   tail -40 "$TMP/build.log" >&2
   exit 1
 fi

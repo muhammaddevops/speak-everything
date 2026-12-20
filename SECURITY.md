@@ -15,7 +15,7 @@ That makes it worth attacking even though it never talks to the internet. This p
 ## Who it protects against
 
 - **Other software running as you, without those permissions,** trying to borrow them or read what you dictated.
-- **A tampered download:** a speech model, or the whisper.cpp source.
+- **A tampered download:** a speech model, the whisper.cpp source, or the CMake the build downloads when cmake isn't installed.
 - **Whatever answers at the AI polish address.**
 - **Someone speaking near your microphone** while you dictate, trying to steer the AI polish.
 - **Accidents:** the wrong app in front, a forgotten hands-free session, a slow app.
@@ -29,6 +29,7 @@ Out of scope: anyone with admin rights or physical access to an unlocked Mac.
 | Code injected into the app inherits its permissions (`DYLD_INSERT_LIBRARIES`, a swapped library) | Hardened runtime with library validation. whisper.cpp is linked in statically, so there is no separate library to swap. Library search paths stay inside the app or the OS. The only entitlement is microphone input. | `scripts/audit-app.sh`, the injection test in `scripts/test-app.sh` |
 | A tampered speech model reaches the C++ model parser | Models are pinned to a fixed Hugging Face commit. Their SHA-256 is checked after download and before every load. | `ModelIntegrityTests`, `ModelLoadingTests`, `ModelDownloadTests`, `test-app.sh` |
 | A tampered whisper.cpp source | The source tarball's SHA-256 is pinned in `scripts/build-whisper.sh` | the build itself |
+| A tampered CMake download | Its SHA-256, from Kitware's published list, is pinned in `scripts/build-whisper.sh`; a mismatch stops the build and nothing is kept | the build itself |
 | Dictations leave the Mac | Transcription is on-device. AI polish only talks to this Mac (localhost, 127.0.0.1, ::1) unless you switch on "Send dictations to another machine" for that address. No redirects, a 64 KB reply cap and an overall deadline. | `PolishTransportTests`, `PrivacyCanaryTests` |
 | Dictations sync to your other devices | The temporary clipboard entry is marked this-Mac-only and transient | `ClipboardTests` (Universal Clipboard itself: manual checklist) |
 | A slow app pastes your previous clipboard (perhaps a password) | The dictation is offered on the clipboard rather than written, so the app knows when the target app reads it. Your old clipboard goes back only after that read, and never if nothing reads it within 10 s. Password-manager entries (`ConcealedType`) are never restored. Remote desktops get longer to read the paste. | `ClipboardTests` |
