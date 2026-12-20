@@ -189,7 +189,7 @@ struct ModelsSettingsView: View {
             } header: {
                 Text("Speech model")
             } footer: {
-                Text("Every model runs entirely on this Mac using the GPU. Nothing you say leaves your computer.")
+                SectionNote("Every model runs entirely on this Mac using the GPU. Nothing you say leaves your computer.")
             }
 
             Section("Language") {
@@ -355,7 +355,7 @@ struct WritingSettingsView: View {
             } header: {
                 Text("AI polish (optional)")
             } footer: {
-                Text("Rewrites each dictation so it reads like you typed it: fixes grammar, applies self-corrections (“at 3, no, 4”) and formats spoken lists, matching the style of the app you're in. It uses an open-source model on your Mac via Ollama (`brew install ollama`, then `ollama pull qwen3:4b`) or any OpenAI-compatible server such as llama.cpp. It adds roughly 0.3 to 1.5 seconds. If the server isn't reachable, the plain transcript is used.")
+                SectionNote("Rewrites each dictation so it reads like you typed it: fixes grammar, applies self-corrections (“at 3, no, 4”) and formats spoken lists, matching the style of the app you're in. It uses an open-source model on your Mac via Ollama (`brew install ollama`, then `ollama pull qwen3:4b`) or any OpenAI-compatible server such as llama.cpp. It adds roughly 0.3 to 1.5 seconds. If the server isn't reachable, the plain transcript is used.")
             }
         }
         .formStyle(.grouped)
@@ -434,7 +434,7 @@ struct DictionarySettingsView: View {
             } header: {
                 Text("Custom words")
             } footer: {
-                Text("Names, brands and jargon, separated by commas or new lines (e.g. Kubernetes, Tumi, SpeakEverything). Whisper models are nudged to recognise them, and every model fixes their capitalisation.")
+                SectionNote("Names, brands and jargon, separated by commas or new lines (e.g. Kubernetes, Siobhan, SpeakEverything). Whisper models are nudged to recognise them, and every model fixes their capitalisation.")
             }
 
             Section {
@@ -444,7 +444,7 @@ struct DictionarySettingsView: View {
             } header: {
                 Text("Replacements")
             } footer: {
-                Text("One per line: what you say -> what gets typed. For example `my email -> me@example.com` or `smiley face -> 🙂`. Use \\n for a line break.")
+                SectionNote("One per line: what you say -> what gets typed. For example `my email -> me@example.com` or `smiley face -> 🙂`. Use \\n for a line break.")
             }
         }
         .formStyle(.grouped)
@@ -562,5 +562,21 @@ struct AboutSettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// The note under a settings section: small, grey and aligned left. Newer versions of macOS set a
+/// grouped form's footer at full size and aligned right, as if it held buttons.
+private struct SectionNote: View {
+    let text: LocalizedStringKey
+    init(_ text: LocalizedStringKey) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

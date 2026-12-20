@@ -58,7 +58,7 @@ final class TextPostProcessorTests: XCTestCase {
     }
 
     func testParseVocabulary() {
-        XCTAssertEqual(TextPostProcessor.parseVocabulary("Kubernetes, Tumi\n  Ollama ,,"), ["Kubernetes", "Tumi", "Ollama"])
+        XCTAssertEqual(TextPostProcessor.parseVocabulary("Kubernetes, Siobhan\n  Ollama ,,"), ["Kubernetes", "Siobhan", "Ollama"])
     }
 
     func testInsertionSpacing() {
