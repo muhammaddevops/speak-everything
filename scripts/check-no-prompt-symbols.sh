@@ -41,7 +41,16 @@ check_clean() {
   fi
 }
 
-check_clean "test bundle" "$BIN/SpeakEverythingPackageTests.xctest/Contents/MacOS/SpeakEverythingPackageTests"
+# Older SwiftPM builds one bundle for all the tests; Swift 6.4's build system one per test target.
+# Either way our modules are linked in statically, so each bundle's imports include theirs.
+checked=0
+for bundle in "$BIN"/*.xctest; do
+  [[ -d "$bundle" ]] || continue
+  name="$(basename "$bundle" .xctest)"
+  check_clean "$name" "$bundle/Contents/MacOS/$name"
+  checked=$((checked + 1))
+done
+[[ $checked -gt 0 ]] || { echo "✗ no test bundles found in $BIN" >&2; status=1; }
 swift build -c "$CONFIG" --product SpeakEverythingTestHost >/dev/null
 check_clean "test host" "$BIN/SpeakEverythingTestHost"
 
