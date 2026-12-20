@@ -4,8 +4,14 @@
 Free, open-source, private dictation for macOS that works in every app: Slack, Mail, Notes, ChatGPT, VS Code, Terminal, your browser, anything with a cursor.
 
 <p align="center">
-  <img src="docs/images/overlay-listening.png" width="340" alt="Listening overlay">
-  <img src="docs/images/overlay-processing.png" width="340" alt="Transcribing overlay">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overlay-listening-dark.png">
+    <img src="docs/images/overlay-listening.png" width="340" alt="Listening overlay">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overlay-processing-dark.png">
+    <img src="docs/images/overlay-processing.png" width="340" alt="Transcribing overlay">
+  </picture>
 </p>
 
 Inspired by [Willow](https://willowvoice.com/), but 100% open source and 100% on-device. Speech recognition runs on your Mac's GPU with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), so nothing you say leaves your computer, there's no account and no subscription, and it works offline.
@@ -36,7 +42,10 @@ make install        # builds SpeakEverything.app, copies it to /Applications and
 
 ### First run
 
-<img src="docs/images/onboarding.png" width="520" align="right" alt="Setup window">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/onboarding-dark.png">
+  <img src="docs/images/onboarding.png" width="520" align="right" alt="Setup window">
+</picture>
 
 The setup window walks you through:
 
@@ -62,7 +71,10 @@ You can switch to "tap to start, tap to stop" mode and choose a different key (r
 
 ## Speech models
 
-<img src="docs/images/settings-models.png" width="460" align="right" alt="Models settings">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-models-dark.png">
+  <img src="docs/images/settings-models.png" width="460" align="right" alt="Models settings">
+</picture>
 
 | Model | Size | Languages | Speed (M4 Pro) |
 | --- | --- | --- | --- |
@@ -77,7 +89,10 @@ Models are stored in `~/Library/Application Support/SpeakEverything/Models` and 
 
 ## AI polish (optional)
 
-<img src="docs/images/settings-writing.png" width="460" align="right" alt="Writing settings">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-writing-dark.png">
+  <img src="docs/images/settings-writing.png" width="460" align="right" alt="Writing settings">
+</picture>
 
 The built-in clean-up is instant and deterministic. To go further, the same way Willow does, connect a local LLM:
 

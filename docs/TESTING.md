@@ -36,11 +36,11 @@ What `make test-app` checks:
 - injection blocked;
 - a tampered model refused.
 
-**Test host.** Layer 3 runs `SpeakEverythingTestHost`. It's the real app logic with fake system services, temporary data, no menu bar item, no windows (not even the pill) and no bundle identifier. It's signed like the app (hardened runtime, same entitlements) and driven over stdin. It is never shipped. It also renders the README screenshots, with sample data:
+**Test host.** Layer 3 runs `SpeakEverythingTestHost`. It's the real app logic with fake system services, temporary data, no menu bar item, no windows (not even the pill) and no bundle identifier. It's signed like the app (hardened runtime, same entitlements) and driven over stdin. It is never shipped. It also renders the README screenshots with sample data, each in light mode (`name.png`) and dark mode (`name-dark.png`). Copy the ones the README uses into `docs/images`:
 
 ```bash
 swift build -c release --product SpeakEverythingTestHost
-.build/release/SpeakEverythingTestHost --snapshots docs/images
+.build/release/SpeakEverythingTestHost --snapshots /tmp/speak-snapshots
 ```
 
 **Speech clips.** Layer 4 uses 51 clips in `Tests/Fixtures/speech`, generated once by `scripts/make-fixtures.sh` with macOS's built-in voices:
@@ -88,13 +88,14 @@ These need real permissions, so no automated test can cover them. If you can, do
 
 1. Rebuild with `make app` and open the app. Allow the microphone, and switch on Accessibility when asked.
 2. **fn:** hold to dictate, tap to switch input source, double-tap for hands-free and tap again to finish. Press Esc during a dictation: nothing is typed.
-3. **Last word:** say a sentence that ends softly and let go of the key right as you finish. All of it is typed.
-4. **Paste into:** Notes, Mail, Slack, Chrome, VS Code, Terminal (no line breaks, nothing runs by itself), a password field, and a remote-desktop window.
-5. **Wrong app:** start dictating in Notes and switch to another app before it finishes. It shows "Copied, not pasted", and the text is on the clipboard.
-6. **Images:** copy an image, dictate, then paste. The image comes back.
-7. **Universal Clipboard:** with your iPhone nearby and Handoff on, dictate. Nothing shows up on the iPhone's clipboard.
-8. **Passwords:** copy a password from your password manager, dictate, then paste. The password is gone from the clipboard, not pasted back.
-9. **Typing lag:** type quickly while the Mac is busy (for example during a build). There's no lag from SpeakEverything.
-10. **AirPods:** dictate with AirPods as the microphone, then with the built-in microphone.
-11. **AI polish (if used):** with the address set to a LAN machine over `http://`, polish is refused until "Send dictations to another machine" is on.
-12. **Quit** from the menu bar. No "quit unexpectedly" dialog, and no new `SpeakEverything-*.ips` in `~/Library/Logs/DiagnosticReports`.
+3. **Full screen:** put an app in full screen (Safari, say) and hold fn. The pill shows over it.
+4. **Last word:** say a sentence that ends softly and let go of the key right as you finish. All of it is typed.
+5. **Paste into:** Notes, Mail, Slack, Chrome, VS Code, Terminal (no line breaks, nothing runs by itself), a password field, and a remote-desktop window.
+6. **Wrong app:** start dictating in Notes and switch to another app before it finishes. It shows "Copied, not pasted", and the text is on the clipboard.
+7. **Images:** copy an image, dictate, then paste. The image comes back.
+8. **Universal Clipboard:** with your iPhone nearby and Handoff on, dictate. Nothing shows up on the iPhone's clipboard.
+9. **Passwords:** copy a password from your password manager, dictate, then paste. The password is gone from the clipboard, not pasted back.
+10. **Typing lag:** type quickly while the Mac is busy (for example during a build). There's no lag from SpeakEverything.
+11. **AirPods:** dictate with AirPods as the microphone, then with the built-in microphone.
+12. **AI polish (if used):** with the address set to a LAN machine over `http://`, polish is refused until "Send dictations to another machine" is on.
+13. **Quit** from the menu bar. No "quit unexpectedly" dialog, and no new `SpeakEverything-*.ips` in `~/Library/Logs/DiagnosticReports`.
