@@ -30,7 +30,17 @@ Inspired by [Willow](https://willowvoice.com/), but 100% open source and 100% on
 
 ## Install
 
-Requirements: macOS 14 Sonoma or later, Apple Silicon recommended, the Xcode command-line tools (`xcode-select --install`) and cmake (`brew install cmake`).
+Requirements: macOS 14 Sonoma or later (Apple Silicon recommended) and Apple's command-line tools (`xcode-select --install`). That's all: no Homebrew and no full Xcode.
+
+### With an AI assistant (no coding needed)
+
+If you use [Claude Code](https://claude.com/claude-code), or another AI assistant that can use your Mac's Terminal, give it this:
+
+> Install SpeakEverything on my Mac from https://github.com/muhammaddevops/speak-everything. Follow the steps in its AGENTS.md, and tell me whenever I need to click or type something.
+
+It downloads and builds the app for you. You click Install when macOS offers its command-line tools, and you switch on the permissions in the setup window yourself. Allow 15–30 minutes, mostly downloads.
+
+### By hand
 
 ```bash
 git clone https://github.com/muhammaddevops/speak-everything.git
@@ -38,7 +48,7 @@ cd speak-everything
 make install        # builds SpeakEverything.app, copies it to /Applications and opens it
 ```
 
-`make app` builds `build/SpeakEverything.app` without installing it. The build downloads the whisper.cpp source from GitHub, checks its SHA-256 and builds it into the app.
+`make app` builds `build/SpeakEverything.app` without installing it. The build downloads the whisper.cpp source from GitHub, checks its SHA-256 and builds it into the app. If you don't have cmake, it also downloads a fixed version of CMake from Kitware, checks its SHA-256 and keeps it in `Vendor/`. To update, run `git pull && make install` in the same folder.
 
 ### First run
 
