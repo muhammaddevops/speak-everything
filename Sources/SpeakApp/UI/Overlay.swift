@@ -72,14 +72,21 @@ final class OverlayController {
         return false
     }
 
+    /// Where the pill sits. An app in full screen has a Space of its own, drawn above the status
+    /// bar level, so the pill needs the screen-saver level and permission to join other apps'
+    /// Spaces, or it is hidden behind the app you are dictating into.
+    static let level: NSWindow.Level = .screenSaver
+    static let behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications,
+                                                        .fullScreenAuxiliary, .stationary, .ignoresCycle]
+
     private func ensurePanel() -> NSPanel {
         if let panel { return panel }
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.isFloatingPanel = true
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.level = Self.level
+        panel.collectionBehavior = Self.behavior
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
